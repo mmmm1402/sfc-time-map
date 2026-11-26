@@ -1,0 +1,1927 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SFC 地形の名残の地図（制作ツール v2）</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+  :root {
+    --ink: #1d2733; --sub: #5a6675; --line: #d5dbe3; --bg: #f6f4ef; --card: #ffffff;
+    --accent: #b4532a; --accent-ink: #ffffff; --soft: #f1e4da; --ok: #2f7d4f; --warn: #a15c00;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", Meiryo, sans-serif;
+    color: var(--ink); background: var(--bg); font-size: 15px; line-height: 1.5;
+    display: grid; grid-template-rows: auto minmax(42vh, 1fr) auto; grid-template-areas: "head" "map" "dock";
+    height: 100vh; height: 100dvh; overflow: hidden;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  /* ---------- header ---------- */
+  header { grid-area: head; padding: 8px 10px 6px; padding-top: max(8px, env(safe-area-inset-top)); background: var(--card); border-bottom: 1px solid var(--line); }
+  .title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .title h1 { font-size: 16px; margin: 0; letter-spacing: .02em; }
+  .title small { color: var(--sub); font-size: 11px; }
+  .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .modes button {
+    min-height: 46px; border: 1px solid var(--line); background: #fff; border-radius: 10px;
+    font-weight: 600; font-size: 14px; padding: 4px 2px; line-height: 1.2;
+  }
+  .modes button span { display: block; font-size: 10px; font-weight: 400; color: var(--sub); }
+  .modes button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .modes button[aria-pressed="true"] span { color: #ffe9dc; }
+
+  .layer-picker { margin: 8px 0; min-width: 0; }
+  .layer-group { min-width: 0; margin: 8px 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+  .layer-group legend { font-size: 12px; font-weight: 700; padding: 0 4px; }
+  .layer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .layer-grid .chip { min-width: 0; padding: 8px 4px; border-radius: 8px; font-size: 13px; overflow-wrap: anywhere; }
+  .layer-grid .chip[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px var(--ink); }
+  .panel-heading { margin: 14px 0 6px; font-size: 13px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  button:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- map ---------- */
+  #mapwrap { grid-area: map; position: relative; min-height: 0; overflow: hidden; }
+  #map {
+    position: absolute; inset: 0; z-index: 0; touch-action: none;
+    /* 画像が無い所は斜線の地が見える */
+    background: repeating-linear-gradient(45deg, #e6e2d8 0 10px, #dcd7ca 10px 20px);
+  }
+  .leaflet-container { font: inherit; }
+  .leaflet-control-attribution { font-size: 11px; background: rgba(255,255,255,.88) !important; }
+  #status {
+    position: absolute; z-index: 600; top: 8px; left: 50%; transform: translateX(-50%);
+    max-width: calc(100% - 110px); background: rgba(29,39,51,.86); color: #fff; border-radius: 999px;
+    padding: 4px 12px; font-size: 12px; pointer-events: none; text-align: center;
+  }
+  #status b { font-weight: 700; }
+  #status.none { background: rgba(161,92,0,.94); }
+  #home {
+    position: absolute; z-index: 600; right: 10px; top: 8px; min-height: 40px; padding: 0 10px;
+    border: 1px solid var(--line); background: #fff; border-radius: 10px; font-size: 12px; font-weight: 600;
+    box-shadow: 0 1px 4px rgba(0,0,0,.2);
+  }
+  #shapeLabelBtn {
+    position: absolute; z-index: 600; right: 10px; top: 54px; min-height: 40px; padding: 0 10px;
+    border: 1px solid var(--line); background: #fff; border-radius: 10px; font-size: 12px; font-weight: 600;
+    box-shadow: 0 1px 4px rgba(0,0,0,.2);
+  }
+  #shapeLabelBtn[aria-pressed="false"] { background: #e9edf1; color: #555; }
+  #lensRing {
+    position: absolute; z-index: 500; pointer-events: none; border-radius: 50%;
+    border: 3px solid var(--accent); box-shadow: 0 0 0 2px rgba(255,255,255,.9), 0 4px 18px rgba(0,0,0,.35);
+    transform: translate(-50%, -50%);
+  }
+  #lensRing span {
+    position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); white-space: nowrap;
+    background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px;
+  }
+  #swipe {
+    position: absolute; z-index: 500; top: 0; bottom: 0; width: 48px; margin-left: -24px;
+    cursor: ew-resize; touch-action: none;
+  }
+  #swipe::before { content: ""; position: absolute; left: 22px; top: 0; bottom: 0; width: 4px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+  #swipe .grip {
+    position: absolute; left: 0; top: 50%; width: 48px; height: 48px; margin-top: -24px; border-radius: 50%;
+    background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 18px; font-weight: 700;
+    border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.4);
+  }
+  .sideLabel {
+    position: absolute; z-index: 499; top: 44px; pointer-events: none; font-size: 12px; font-weight: 700;
+    background: rgba(255,255,255,.9); border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px;
+  }
+  #lblL { left: 54px; } #lblR { right: 10px; }
+
+  /* pins */
+  .pin { background: none; border: 0; }
+  .pin .dot {
+    width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 3px solid var(--accent);
+    display: grid; place-items: center; font-size: 17px; font-weight: 700; color: var(--accent);
+    box-shadow: 0 2px 6px rgba(0,0,0,.45);
+  }
+  .pin.sel .dot { background: var(--accent); color: #fff; }
+  .pin .lab {
+    position: absolute; left: 50%; top: 36px; transform: translateX(-50%); white-space: nowrap; font-size: 11px; font-weight: 700;
+    background: rgba(255,255,255,.92); border-radius: 6px; padding: 0 5px; border: 1px solid var(--line); color: var(--ink);
+  }
+  .nolabels .pin .lab { display: none; }
+
+  /* ---------- dock ---------- */
+  #dock {
+    grid-area: dock; background: var(--card); border-top: 1px solid var(--line); overflow-y: auto; max-height: 44vh; max-height: 44dvh;
+    padding: 8px 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch;
+  }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+  .lbl { font-size: 11px; color: var(--sub); font-weight: 700; flex: none; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 6px; -webkit-overflow-scrolling: touch; }
+  .chip {
+    flex: none; min-height: 44px; padding: 4px 12px; border: 1px solid var(--line); background: #fff; border-radius: 999px;
+    font-weight: 700; font-size: 14px; line-height: 1.15; text-align: center;
+  }
+  .chip small { display: block; font-weight: 400; font-size: 10px; color: var(--sub); }
+  .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .chip[aria-pressed="true"] small { color: #cdd6e0; }
+  .chip.nodata { border-style: dashed; color: #8a93a0; }
+  .btn {
+    min-height: 44px; padding: 0 14px; border: 1px solid var(--line); background: #fff; border-radius: 10px; font-weight: 600; font-size: 14px;
+  }
+  .btn.on, .btn[aria-pressed="true"] { background: var(--soft); border-color: var(--accent); color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.small { min-height: 38px; font-size: 13px; padding: 0 10px; }
+  input[type=range] { flex: 1 1 140px; min-width: 120px; height: 36px; accent-color: var(--accent); }
+  .val { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--sub); min-width: 3.5em; text-align: right; }
+  #caption { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; background: #fbfaf7; margin: 4px 0 6px; }
+  #caption h2 { font-size: 15px; margin: 0 0 2px; }
+  #caption p { margin: 2px 0; font-size: 13px; }
+  .tag { display: inline-block; font-size: 10px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-right: 4px; vertical-align: 1px; border: 1px solid; }
+  .tag.est { color: var(--warn); border-color: var(--warn); background: #fff6e6; }
+  .tag.unk { color: #6b4fa0; border-color: #6b4fa0; background: #f3eefb; }
+  .tag.chk { color: var(--ok); border-color: var(--ok); background: #ebf6ef; }
+  .tag.good { color: var(--accent); border-color: var(--accent); background: var(--soft); }
+  .foot { font-size: 11px; color: var(--sub); margin: 8px 0 0; }
+  .foot a { color: inherit; }
+  details.help summary { font-size: 12px; color: var(--sub); cursor: pointer; padding: 6px 0; }
+  details.help ul { margin: 0 0 6px; padding-left: 1.2em; font-size: 12px; color: var(--sub); }
+
+  /* ---------- pin panel ---------- */
+  #panel {
+    position: fixed; z-index: 2000; left: 0; right: 0; bottom: 0; max-height: 42vh; max-height: 42dvh; overflow-y: auto;
+    background: var(--card); border-radius: 16px 16px 0 0; box-shadow: 0 -6px 24px rgba(0,0,0,.3);
+    padding: 12px 12px; padding-bottom: max(14px, env(safe-area-inset-bottom));
+  }
+  #panel .phead { display: flex; gap: 8px; align-items: center; }
+  #panel input[type=text] { flex: 1; min-width: 0; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; font-weight: 700; font-size: 16px; }
+  #panel textarea { width: 100%; min-height: 96px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 16px; resize: vertical; }
+  #panel .hint { font-size: 12px; color: var(--sub); margin: 6px 0; }
+  #panel h3 { font-size: 12px; color: var(--sub); margin: 10px 0 4px; }
+  .marks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .marks .btn { padding: 0 4px; font-size: 13px; }
+  #panel select { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; background: #fff; font-size: 15px; }
+  .saved { font-size: 11px; color: var(--ok); }
+
+  /* ---------- export overlay ---------- */
+  #exportBox { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.45); display: grid; place-items: center; padding: 14px; }
+  #exportBox .card { background: #fff; border-radius: 14px; padding: 14px; width: min(640px, 100%); max-height: 90vh; display: flex; flex-direction: column; gap: 8px; }
+  #exportBox textarea { width: 100%; height: 46vh; border: 1px solid var(--line); border-radius: 10px; padding: 8px; font-size: 14px; font-family: ui-monospace, Menlo, monospace; }
+  #fatal { position: absolute; inset: 0; z-index: 900; display: grid; place-items: center; padding: 20px; text-align: center; background: var(--bg); }
+
+  /* ---------- wide screens ---------- */
+  @media (min-width: 900px) {
+    body { grid-template-columns: 400px 1fr; grid-template-rows: auto 1fr; grid-template-areas: "head map" "dock map"; }
+    header { border-right: 1px solid var(--line); }
+    #dock { max-height: none; border-top: 0; border-right: 1px solid var(--line); }
+    #panel { left: auto; right: 14px; bottom: 30px; width: 380px; border-radius: 16px; max-height: calc(100vh - 110px); }
+  }
+
+  /* ================= v2：制作モード ================= */
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+  .tabs button {
+    min-height: 44px; border: 1px solid var(--line); background: #fff; border-radius: 10px;
+    font-weight: 700; font-size: 14px; padding: 4px 2px; line-height: 1.2;
+  }
+  .tabs button span { display: block; font-size: 10px; font-weight: 400; color: var(--sub); }
+  .tabs button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .tabs button[aria-pressed="true"] span { color: #cdd6e0; }
+
+  #map.drawing, #map.drawing .leaflet-interactive { cursor: crosshair; }
+  #map.paint-drawing { touch-action: none; }
+  #map.drawing .shapeLab { pointer-events: none !important; }
+  .field { display: block; margin: 6px 0; }
+  .field > span { display: block; font-size: 11px; color: var(--sub); font-weight: 700; margin-bottom: 2px; }
+  .field input[type=text], .field textarea, .scard input[type=text], .scard textarea, .scard select {
+    width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: #fff; font-size: 15px;
+  }
+  .field textarea, .scard textarea { resize: vertical; min-height: 48px; }
+  .drawbar { border: 1px solid var(--line); border-radius: 12px; padding: 6px 8px; background: #fbfaf7; margin: 8px 0; }
+  .drawbar.active { border-color: var(--accent); background: var(--soft); }
+  .hint { font-size: 12px; color: var(--sub); margin: 4px 0; }
+  .scard { border: 1px solid var(--line); border-left: 8px solid var(--c, #888); border-radius: 10px; padding: 8px; margin: 8px 0; background: #fff; }
+  .scard.shape-hidden { background: #f0f1f3; border-left-color: #9299a2; }
+  .scard.shape-hidden .num { background: #737b86; }
+  .scard.sel { box-shadow: 0 0 0 2px var(--accent); }
+  .scard .shead { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .scard .shead select { grid-column: 1 / -1; min-height: 38px; }
+  .scard input[type=text] { font-weight: 700; min-height: 38px; }
+  .scard .row { margin: 6px 0 0; }
+  .num {
+    display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; padding: 0 .3em; border-radius: 999px;
+    background: var(--c, #555); color: var(--ci, #fff); font-weight: 700; font-size: 12px; font-style: normal; flex: none;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .btn.danger { color: #a3261c; }
+
+  /* 地図上のラベル・頂点ハンドル */
+  .shapeLab { background: none; border: 0; }
+  .shapeLab .in {
+    position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap; cursor: grab;
+    display: flex; flex-direction: column; align-items: center; gap: 1px; width: max-content; background: rgba(255,255,255,.93); border: 1.5px solid var(--c, #555);
+    border-radius: 999px; padding: 4px 10px; line-height: 1.3; font-size: 12px; font-weight: 700; color: #1d2733;
+    box-shadow: 0 1px 4px rgba(0,0,0,.35); -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .shapeLab .nm { white-space: nowrap; }
+  .shapeLab .er { white-space: nowrap; font-weight: 400; font-size: 10px; color: #444; }
+  .noshapelabels .shapeLab .nm, .noshapelabels .shapeLab .er { display: none; }
+  .noshapelabels .shapeLab .in { padding: 1px 2px; }
+  .vh { background: #fff; border: 2.5px solid #1d2733; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.5); cursor: move; }
+  .vm { background: rgba(255,255,255,.75); border: 1.5px dashed #1d2733; border-radius: 50%; cursor: copy; }
+
+  /* ---------- 印刷レイアウト（A4横・1枚） ---------- */
+  #sheetHead, #sheetSide, #sheetLegend, #sheetFoot, #sheetBar { display: none; }
+  html.sheet { height: 100%; background: #7d838c; overflow: hidden; }
+  #sheetPage { display: none; }
+  body.sheet { display: block; width: 100%; height: 100vh; height: 100dvh; margin: 0; overflow: hidden; background: #7d838c; }
+  body.sheet #sheetPage {
+    position: fixed; left: var(--sheet-left, 0px); top: var(--sheet-top, 0px); transform: scale(var(--sheet-scale, 1)); transform-origin: top left;
+    width: 297mm; height: 209mm; min-height: 0; margin: 0; padding: 8mm 10mm 6mm; background: #fff; overflow: hidden;
+    display: grid; grid-template-columns: minmax(0, 1fr) var(--sheet-side, 76mm); grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "shead shead" "map slegend" "sfoot sfoot"; gap: 3mm 5mm;
+    box-shadow: 0 4px 24px rgba(0,0,0,.4); font-size: 10pt; color: #111;
+  }
+  body.sheet > header, body.sheet > #dock, body.sheet > #panel, body.sheet > #exportBox,
+  body.sheet #status, body.sheet #home, body.sheet #shapeLabelBtn { display: none !important; }
+  body.sheet #mapwrap { border: .3mm solid #222; }
+  body.sheet #sheetHead { display: block; grid-area: shead; }
+  body.sheet #sheetSide { display: grid; grid-area: slegend; grid-template-rows: minmax(0, 1fr) auto; gap: 2mm; min-height: 0; min-width: 0; }
+  body.sheet #sheetLegend { display: block; min-height: 0; overflow: hidden; }
+  #sheetQr { justify-self: end; display: grid; grid-template-columns: minmax(0, 1fr) 23mm; grid-template-rows: auto 1fr; column-gap: 2mm; width: 76mm; max-width: 100%; text-align: right; break-inside: avoid; }
+  #sheetQr strong { display: block; font-size: 9pt; margin-bottom: 1mm; }
+  #sheetQr img { grid-column: 2; grid-row: 1 / 3; display: block; width: 23mm; height: 23mm; margin-left: auto; background: #fff; }
+  #sheetQr small { grid-column: 1; display: block; margin-top: 1mm; font-size: 7pt; line-height: 1.3; overflow-wrap: anywhere; }
+  body.sheet #sheetFoot { display: block; grid-area: sfoot; font-size: 7.5pt; color: #333; line-height: 1.35; }
+  #sheetHead h1 { font-size: 17pt; margin: 0 0 1mm; line-height: 1.2; letter-spacing: .02em; }
+  #sheetHead p { margin: 0; font-size: 9.5pt; white-space: pre-wrap; }
+  #sheetHead p b { font-size: 8pt; border: .25mm solid #111; padding: 0 1.5mm; margin-right: 2mm; border-radius: 1mm; }
+  #printWarning:not(:empty) { display: block; font-size: 10pt; color: #9b1c1c; border: 1px solid currentColor; padding: 1mm; }
+  #sheetLegend h2 { font-size: 1.1em; margin: 0 0 .4em; border-bottom: .3mm solid #222; padding-bottom: .6mm; }
+  #sheetLegend h2.sec { margin-top: 3mm; }
+  #sheetLegend .keys { display: grid; grid-template-columns: auto 1fr; gap: .8mm 2mm; align-items: center; font-size: .92em; }
+  #sheetLegend .sw { width: 9mm; height: 3.6mm; border: .9mm solid var(--c); background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #sheetLegend .sw.veil { background: var(--v), #9a9a9a; }   /* 時代色チップ：写真に見立てた灰色の上にベール色 */
+  #sheetLegend .eraBand { height: 4mm; border: .25mm solid #888; border-radius: .6mm; background: linear-gradient(90deg,#5b3410,#e8821c,#b9a41e,#2f9444,#6fa8dc); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #sheetLegend .eraTicks { position: relative; height: 4.2mm; margin: .4mm 3mm 1.4mm; font-size: .8em; line-height: 1.2; }
+  #sheetLegend .eraTicks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; border-left: .25mm solid #555; padding-left: .6mm; padding-top: .2mm; }
+  #sheetLegend .eraTicks span:first-child { transform: none; }
+  #sheetLegend .eraTicks span:last-child { transform: translateX(-100%); border-left: 0; border-right: .25mm solid #555; padding: .2mm .6mm 0 0; }
+  #sheetLegend .eraBand.flat { background: linear-gradient(90deg,#bda891,#f6cd9f,#e3dc9d,#a9d2b3,#c5dcf0); }
+  #sheetLegend .sw.aux { border-style: dashed; }
+  #sheetLegend .sw.now { border: .25mm solid #999; background: #f1efe9; }
+  #sheetLegend .unused { color: #888; }
+  #sheetLegend p { margin: .4em 0 .6em; line-height: 1.25; }
+  #sheetLegend ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--sheet-columns, 1), minmax(0, 1fr)); gap: .55em 2.5mm; align-items: start; }
+  #sheetLegend li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 .5em; margin: 0; min-width: 0; line-height: 1.2; break-inside: avoid; }
+  #sheetLegend li .nm { font-weight: 700; }
+  #sheetLegend li .er { font-weight: 400; font-size: .9em; margin-left: 1.5mm; white-space: normal; }
+  #sheetLegend li .memo { grid-column: 2; font-size: .9em; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+  body.sheet #sheetBar {
+    display: flex; position: fixed; z-index: 4000; left: 0; right: 0; bottom: 0; gap: 8px; align-items: center; flex-wrap: wrap;
+    padding: 8px 12px; padding-bottom: max(8px, env(safe-area-inset-bottom)); background: rgba(29,39,51,.95); color: #fff; font-size: 13px;
+  }
+  #sheetBar .btn { color: var(--ink); }
+  #sheetBar .btn.primary { color: #fff; }
+  #sheetHead, #sheetLegend, #sheetFoot { overflow-wrap: anywhere; min-width: 0; }
+  body.sheet #map { pointer-events: auto; }
+  @page { size: A4 landscape; margin: 0; }
+  @media print {
+    html, html.sheet { background: #fff; overflow: visible; }
+    body.sheet { width: 297mm; height: 209mm; margin: 0; background: #fff; overflow: visible; }
+    body.sheet #sheetPage { position: static; transform: none; margin: 0; box-shadow: none; }
+    #sheetBar, body.sheet #sheetBar, .leaflet-control-zoom { display: none !important; }
+    .leaflet-tile, .leaflet-pane { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title">
+    <h1>SFC 地形の名残の地図</h1>
+    <small>制作ツール v2／キャンパス内だけ</small>
+  </div>
+  <div class="tabs" id="tabs" role="group" aria-label="モード">
+    <button type="button" data-tab="make">✎ 制作<span>形を描いて切り取り、仕上げる</span></button>
+    <button type="button" data-tab="explore">◎ 探索<span>時代を見比べて判定する</span></button>
+  </div>
+  <div class="row"><label>ラベル <select id="shapeLabelMode"><option value="full">名前と時代</option><option value="number">番号だけ</option><option value="none">表示しない</option></select></label><button type="button" id="reloadPhotos" class="btn small">写真を再読込</button><button type="button" id="toggleShapes" class="btn small" aria-pressed="false">形を隠す</button></div>
+  <div class="modes" id="modes" role="group" aria-label="見せ方" hidden>
+    <button type="button" data-mode="timeline">年代切替<span>全面が変わる</span></button>
+    <button type="button" data-mode="lens">時代の窓<span>丸い窓でのぞく</span></button>
+    <button type="button" data-mode="swipe">スワイプ<span>左右で比べる</span></button>
+    <button type="button" data-mode="blend">ブレンド<span>溶かし合わせる</span></button>
+  </div>
+</header>
+
+<div id="mapwrap">
+  <div id="map" aria-label="SFCキャンパスの地図"></div>
+  <div id="status" aria-live="polite">読み込み中…</div>
+  <button type="button" id="home" title="キャンパス全体に戻る">⌂ キャンパスへ</button>
+  <button type="button" id="shapeLabelBtn" aria-pressed="true" title="地図上の「地形○」ラベルを表示／非表示（画面だけ。印刷は下のラベル設定に従う）">地形ラベル：表示</button>
+  <div id="lensRing" hidden><span id="lensLabel"></span></div>
+  <div id="swipe" hidden role="slider" aria-label="左右の境目" tabindex="0"><div class="grip">⇔</div></div>
+  <div class="sideLabel" id="lblL" hidden></div>
+  <div class="sideLabel" id="lblR" hidden></div>
+  <div id="fatal" hidden>
+    <p><b>地図ライブラリ（Leaflet）を読み込めませんでした。</b><br>ネット接続を確認して、ページを再読み込みしてください。</p>
+  </div>
+</div>
+
+<section id="dock">
+ <!-- ============ 制作モード ============ -->
+ <div id="makeDock" hidden>
+  <h3 class="panel-heading">印刷する内容</h3>
+  <label class="field"><span>タイトル</span><input type="text" id="mkTitle" maxlength="80"></label>
+  <label class="field"><span>図式ルール文</span><textarea id="mkRule" rows="2" maxlength="400"></textarea></label>
+  <label class="field"><span>作成者・日付など（任意。印刷の下端に入る）</span><input type="text" id="mkCredit" maxlength="80"></label>
+
+  <h3 class="panel-heading">見た目の演出（印刷にも反映）</h3>
+  <div class="row"><span class="lbl">表示モード</span>
+    <button type="button" class="btn small" id="lookPhoto" aria-pressed="true">A 写真＋ベール</button>
+    <button type="button" class="btn small" id="lookFlat" aria-pressed="false">B 色だけ</button></div>
+  <div class="row"><button type="button" class="btn small" id="veilToggle" aria-pressed="true">時代色ベール：入</button>
+    <input type="range" id="veilAmt" min="0" max="50" step="1" aria-label="時代色ベールの濃さ"><span class="val" id="veilAmtVal"></span></div>
+  <div class="row"><button type="button" class="btn small" id="baseDimToggle" aria-pressed="true">土台を暗く：入</button></div>
+  <div class="row"><button type="button" class="btn small" id="shadowToggle" aria-pressed="true">形の落ち影：入</button>
+    <button type="button" class="btn small" id="casingToggle" aria-pressed="true">白い縁取り：入</button></div>
+  <p class="hint">表示モード＝A：各形に写真を重ねて時代色ベールを掛ける（従来の表示）／B：写真は使わず、各形を時代色の淡いフラットな塗りで表す「昔からある場所／まだなかった場所」の分布図（枠線は濃い時代色。Bの間は土台を暗くする設定・ベールの設定は掛かりません）。印刷にも反映されます。時代色ベール＝各形の写真の上に、古い順に茶→橙→黄土→緑→（現在は薄い青）の色を薄く重ねます。土台を暗く＝形の外側の地図だけを暗く・くすませて、形を浮かせます。落ち影＝各形の外側にやわらかい影を付けます。白い縁取り＝色枠の下に太めの白線を敷いて二重線にします。</p>
+
+  <div class="row">
+    <span class="lbl">なぞる下敷き</span>
+    <button type="button" class="btn small" id="refNone" aria-pressed="true">なし（仕上がり）</button>
+  </div>
+  <div id="refPicker"></div>
+  <h3 class="panel-heading">下敷きの調整</h3>
+  <div class="row"><span class="lbl">下敷きの濃さ</span>
+    <input type="range" id="refOp" min="10" max="100" step="5" aria-label="下敷きの濃さ">
+  </div>
+  <div id="refOffset"></div>
+  <p class="hint">下敷きは形をなぞるための参考表示です（印刷には出ません）。仕上がりは「なし」で確認。</p>
+
+  <h3 class="panel-heading">形の描画</h3>
+  <div id="makeDrawSlot">
+  <div class="drawbar" id="drawbar">
+    <div class="row"><label for="drawMethod">描画方式</label><select id="drawMethod"><option value="points">点で描く</option><option value="paint">塗る</option></select></div>
+    <div class="row" id="drawIdle">
+      <button type="button" class="btn primary" id="drawStart">✎ 形を描く</button>
+      <span class="hint" id="drawIdleHint">地図をクリックして頂点を置いていく</span>
+    </div>
+    <div id="paintTools" hidden>
+      <div class="row"><label for="brushSize">ブラシの太さ</label><input id="brushSize" type="range" min="10" max="80" value="30"><output id="brushSizeValue" for="brushSize">30px</output>
+        <button type="button" class="btn" id="paintEraser" aria-pressed="false">消しゴム</button><button type="button" class="btn" id="paintClear">全部消す</button></div>
+      <p class="hint">移動すると塗りは消えます。塗り中は地図のパンを停止します。穴のある塊は保存できません。</p>
+    </div>
+    <div id="drawActive" hidden>
+      <div class="row">
+        <button type="button" class="btn primary" id="drawClose">閉じて完成</button>
+        <button type="button" class="btn" id="drawUndo">↶ 1つ戻る（点方式専用）</button>
+        <button type="button" class="btn" id="drawCancel">やめる</button>
+      </div>
+      <p class="hint" id="drawHint"></p>
+    </div>
+  </div>
+
+  </div>
+
+  <div class="row">
+    <span class="lbl">形の一覧（＝凡例）</span>
+    <span style="flex:1"></span>
+
+  </div>
+  <div id="makeShapeSlot"><div id="shapeList"></div><div id="shapeOffset" hidden></div></div>
+
+  <h3 class="panel-heading">印刷・保存</h3>
+  <div class="row">
+    <button type="button" class="btn primary" id="printBtn">🖨 印刷／PDF（A4横）</button>
+    <button type="button" class="btn small" id="jsonOut">JSON書き出し</button>
+    <button type="button" class="btn small" id="jsonIn">JSON読み込み</button>
+    <input type="file" id="jsonFile" accept=".json,application/json" hidden>
+  </div>
+  <p class="hint"><span class="saved" id="mkSaved"></span></p>
+
+  <details class="help">
+    <summary>使い方・注意</summary>
+    <ul>
+      <li><b>描く</b>：「＋ 形を描く」→ 地図をクリックで頂点を追加。<b>ダブルクリック</b>・最初の点をクリック・「閉じて完成」（Enter）のどれかで完成。「1つ戻る」（Backspace）、「キャンセル」（Esc）。</li>
+      <li><b>切り抜き</b>：完成した形の中だけ、選んだレイヤーの地図・写真になります。外側は現在の淡色地図。</li>
+      <li><b>時代の決め方</b>：その地形が今の形のまま確認できる一番古い時代を選ぶ。「探索」タブか「なぞる下敷き」で見比べて判定。</li>
+      <li><b>直す</b>：名前・レイヤー・メモは一覧で編集。形を描き直す場合は削除し、新しく描きます。地図上のラベルはドラッグで位置を変えられます。</li>
+      <li><b>印刷／PDF</b>：ボタンを押すと A4横のプレビューになります。地図を動かして構図を決め、「印刷する」→ 送信先で「PDFに保存」。余白は「なし」、「背景のグラフィック」はオンに。</li>
+      <li>制作範囲はSFC周辺の矩形です（正確な敷地境界ではありません）。形はキャンパス内に描いてください。形は100個、1つにつき200頂点まで。</li>
+      <li>形・時代・名前・メモ・タイトルはこの端末（localStorage）に自動保存。別の端末へ移すときは JSON 書き出し／読み込みを使う。</li>
+      <li>年代は地理院タイルのレイヤー名の幅です（1枚ごとの撮影日は未確認）。1984–86・1945–50 はこの範囲の写真が無いため選択肢にありません。</li>
+    </ul>
+  </details>
+  <p class="foot">
+    地図・空中写真の出典：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院（地理院タイル）</a><span class="konjak-credit" hidden>・<a href="https://ktgis.net/kjmapw/" target="_blank" rel="noopener">今昔マップ on the web</a></span>。枠・ラベル・凡例は筆者作成。<br>
+    地図タイルと地図ライブラリ（Leaflet／CDN）の表示にはネット接続が必要です。描いた形やメモは外部に送信されません。
+  </p>
+ </div>
+
+ <!-- ============ 探索モード（v1） ============ -->
+ <div id="exploreDock">
+  
+  <div class="lbl" id="eraHeading">時代をえらぶ</div>
+  <div class="layer-picker" id="eraChips" role="group" aria-label="時代"></div>
+
+  <h3 class="panel-heading">表示の調整・操作</h3>
+  <div id="exploreOffset"></div>
+
+  <!-- 年代切替 -->
+  <div class="row" id="ctlTimeline">
+    <button type="button" class="btn" id="prevEra" aria-label="前の時代">◀ 昔へ</button>
+    <input type="range" id="eraSlider" min="0" max="6" step="1" aria-label="年代スライダー">
+    <button type="button" class="btn" id="nextEra" aria-label="次の時代">今へ ▶</button>
+    <button type="button" class="btn" id="playEra" aria-pressed="false">▶ 自動で流す</button>
+  </div>
+
+  <!-- 時代の窓 -->
+  <div id="ctlLens" hidden>
+    <div class="row">
+      <span class="lbl">窓の大きさ</span>
+      <input type="range" id="lensR" min="40" max="260" step="5" aria-label="窓の半径">
+      <span class="val" id="lensRVal"></span>
+    </div>
+    <div class="row">
+      <span class="lbl">指で動かすのは</span>
+      <button type="button" class="btn small" id="grabLens">窓</button>
+      <button type="button" class="btn small" id="grabMap">地図</button>
+      <span class="lbl" style="font-weight:400">（マウスは常に窓が追従／地図をタップでも窓が移動）</span>
+    </div>
+  </div>
+
+  <!-- スワイプ -->
+  <div class="row" id="ctlSwipe" hidden>
+    <button type="button" class="btn" id="swapSides">⇄ 左右を入れ替える</button>
+    <span class="lbl" style="font-weight:400">真ん中の丸いハンドルを左右に動かす</span>
+  </div>
+
+  <!-- ブレンド -->
+  <div id="ctlBlend" hidden>
+    <div class="row">
+      <span class="lbl">選択レイヤーの濃さ</span>
+      <input type="range" id="opacity" min="0" max="100" step="1" aria-label="選択レイヤーの不透明度">
+      <span class="val" id="opacityVal"></span>
+    </div>
+    <div class="row">
+      <button type="button" class="btn small" id="multiply" aria-pressed="false">乗算で重ねる（線が透ける）</button>
+    </div>
+  </div>
+
+  <!-- 比較の相手（現在側） -->
+  <div class="row" id="ctlBase" hidden>
+    <h3 class="panel-heading">比較の相手</h3>
+    <div id="basePicker" style="width:100%"></div>
+  </div>
+
+  <div id="caption" aria-live="polite"></div>
+  <h3 class="panel-heading">形の描画・一覧（凡例）</h3>
+  <div id="exploreDrawSlot"></div>
+  <div id="exploreShapeSlot"></div>
+  <h3 class="panel-heading">ピン・メモの操作</h3>
+
+  <div class="row">
+    <button type="button" class="btn small" id="addPin">＋ ピンを足す</button>
+    <button type="button" class="btn small" id="toggleLabels" aria-pressed="true">ピン名</button>
+    <button type="button" class="btn small" id="togglePins" aria-pressed="true">ピン表示</button>
+    <button type="button" class="btn small primary" id="exportBtn">メモをまとめてコピー</button>
+  </div>
+
+  <details class="help">
+    <summary>使い方・注意</summary>
+    <ul>
+      <li>ピンは<b>ドラッグで動かせます</b>（位置はこの端末に保存）。初期位置は「およそ」なので遊びながら直してください。</li>
+      <li>ピンを押すと、その場所の「行き先の時代」候補と「いいところ」メモ欄が出ます。メモもこの端末（localStorage）に保存されます。</li>
+      <li>斜線の地が見えている所は、<b>その時代の画像がこの範囲に無い</b>（または通信エラー）場所です。地図上部の表示で「読み込み中／画像なし」を区別できます。1945–50・1984–86 の写真はこの範囲に無いので、選択肢から外してあります。</li>
+      <li>年代は地理院タイルのレイヤー名の幅です（1枚ごとの撮影日は未確認）。キャプションの「推定」「未確認」は確かめていない内容です。</li>
+      <li>旧い写真と現在図の小さなずれは位置合わせの誤差でも出ます。ずれだけで「移った・消えた」と決めないこと。</li>
+      <li>キーボード：← → で時代を前後に切り替え。</li>
+      <li><button type="button" class="btn small" id="resetPins">ピンの位置を初期位置に戻す（メモは残す）</button></li>
+    </ul>
+  </details>
+
+  <p class="foot">
+    地図・空中写真の出典：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院（地理院タイル）</a><span class="konjak-credit" hidden>・<a href="https://ktgis.net/kjmapw/" target="_blank" rel="noopener">今昔マップ on the web</a></span>。ピン・窓・注記は筆者作成。<br>
+    地図タイルと地図ライブラリ（Leaflet／CDN）の表示にはネット接続が必要です。メモやピン位置は外部に送信されません。
+  </p>
+ </div>
+</section>
+
+<!-- 印刷レイアウト用（印刷プレビューのときだけ表示） -->
+<div id="sheetPage">
+<div id="sheetHead"><h1 id="shTitle"></h1><p><b>図式ルール</b><span id="shRule"></span></p></div>
+<div id="sheetSide">
+  <aside id="sheetLegend" aria-label="凡例"></aside>
+  <div id="sheetQr"><strong>動く版はこちら</strong><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUoAAAFKAQAAAABTUiuoAAABo0lEQVR42u2bSw7DIAxErXIAjpSrcyQOEMkFbPPJqpVaaRbDAqWNV32yZ5ikop+uIixlKUu/Kq3i67Lv7naZVX2zlVrpSz5eLP1PaaeVjJJc7aptE4/0j+NWJS0gWgOPkemMHJ4R7E1HWpi0vMGCG2nh0ppXtjJ7C1m3msHQkvs2kGWlbuHRmp6wJn1u9IRgtJ7r9hsln2afPxaKbrm3GEet2/rN3eEYgpm0YHrrwFNiJrr9MHichEC6ZS5DsjuKzcu7RSQtIN0yUCWiJmsw4STEnIQmWRY65XvHaK6evQXVWy5U8/g1detS6hYeLZ15+7AV6lsMRtLC6i2JBEPmOFxenrqFlWWYwUhHl0mibuGetzRAPXSLqS5WlmHm3RzFHIwOz59LkhZalrGFTiKOjLoF11srIvQYIwj6EZmpLpIn9LXw1D3LYPKE5gnH6ItAI45aabP2pAX37Hi9uCay5RvULSzdmu9luEXcmo66BUprnbfsTLzyDU5CyN5auhXv0whTXWDdqkdv2RCkbgF6wpoOZOtBJCch4HmLf/FgKUt/VvoGs5kj/kybcNUAAAAASUVORK5CYII=" width="256" height="256" alt="動く版ビューアへのQRコード"><small>https://mmmm1402.github.io/sfc-time-map/</small></div>
+</div>
+<div id="sheetFoot"><strong id="printWarning" role="status"></strong><span id="sheetSource"></span></div>
+</div>
+<div id="sheetBar">
+  <button type="button" class="btn primary" id="sheetPrint">🖨 印刷する／PDFに保存</button>
+  <button type="button" class="btn small" id="sheetFit">形の全体に合わせる</button>
+  <button type="button" class="btn small" id="sheetBack">← 編集に戻る</button>
+  <span id="sheetMsg" aria-live="polite"></span>
+</div>
+
+<!-- ピンのパネル -->
+<aside id="panel" hidden aria-label="スポットのメモ"></aside>
+
+<!-- 書き出し -->
+<div id="exportBox" hidden>
+  <div class="card" role="dialog" aria-label="メモの書き出し">
+    <b>メモの書き出し</b>
+    <textarea id="exportText" readonly></textarea>
+    <div class="row">
+      <button type="button" class="btn primary" id="copyExport">コピーする</button>
+      <button type="button" class="btn" id="saveExport">.txt で保存</button>
+      <button type="button" class="btn" id="closeExport">閉じる</button>
+      <span class="saved" id="copyMsg"></span>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  if (typeof L === 'undefined') { $('fatal').hidden = false; $('status').hidden = true; return; }
+
+  /* ================= データ ================= */
+  var CENTER = [35.388, 139.428];
+  var TILE = 'https://cyberjapandata.gsi.go.jp/xyz/{id}/{z}/{x}/{y}.{ext}';
+  var ATTR = '出典：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院（地理院タイル）</a>';
+  var KJ_TILE = 'https://ktgis.net/kjmapw/kjtilemap/tokyo50/{period}/{z}/{x}/{-y}.png';
+  var KJ_ATTR = '<a href="https://ktgis.net/kjmapw/" target="_blank" rel="noopener">今昔マップ on the web</a>';
+  var T = { est: '<span class="tag est">推定</span>', unk: '<span class="tag unk">未確認</span>', chk: '<span class="tag chk">確認</span>', good: '<span class="tag good">いいところ</span>' };
+
+  // time:true = 年代スライダーに並ぶもの。nodata:true = 2026-11-13 にキャンパス位置のタイルが 404 だったレイヤー。
+  var ERAS = [
+    // v2: ort_USA10（1945–50）と gazo3（1984–86）はキャンパス範囲が 404 のため、選択肢から外した。
+    { id: 'ort_old10', ext: 'png', time: true, maxNative: 17,
+      label: '1961–69', sub: 'モノクロ', full: '1961年〜1969年（モノクロ写真）',
+      sugata: T.est + '敷地は台地の上が畑のモザイク、斜面が林。東側に曲がった谷筋が入り込んでいるように見える（タイルを見た印象。判読は未確定）。校舎はまだ無い（開設は1990年）。',
+      good: '畑の一枚一枚が見える。人の手の跡が一番細かい時代。' },
+    { id: 'gazo1', ext: 'jpg', time: true, maxNative: 17,
+      label: '1974–78', sub: 'カラー', full: '1974年〜1978年（カラー写真）',
+      sugata: T.est + '丘は林と畑のまま。色がついて、林の濃い緑・畑の茶と緑・谷筋の明るい帯が見分けられる（タイルを見た印象）。',
+      good: '初めて色で読める。キャンパスになる前の丘の「ふつうの姿」。' },
+    { id: 'gazo2', ext: 'jpg', time: true, maxNative: 17,
+      label: '1979–83', sub: 'カラー', full: '1979年〜1983年（カラー写真）',
+      sugata: T.est + '1974–78 と大きくは変わらない農地と林（細部は未確認）。開設のおよそ10年前。',
+      good: '前の時代と見比べて「変わっていない所」を探せる。' },
+    { id: 'gazo4', ext: 'jpg', time: true, maxNative: 17,
+      label: '1987–90', sub: '開設前後', full: '1987年〜1990年（カラー写真・SFC開設前後）',
+      sugata: T.est + '校舎群はまだ写っておらず、土の色が出た面や新しい道筋が見える＝造成前〜造成の始まりに見える（タイルを見た印象）。' + T.unk + '撮影日。1990年開設のどれくらい前かは写真ごとに要確認。',
+      good: 'キャンパスになる直前の「最後の姿」。いまの建物の位置に何があったかを当てられる。' },
+    { id: 'seamlessphoto', ext: 'jpg', time: true, maxNative: 18,
+      label: '現在の写真', sub: '最新写真', full: '現在の写真（全国最新写真・シームレス）',
+      sugata: '校舎群・ループ道路・池・グラウンドがそろった今の姿。' + T.unk + '写真の撮影時点。後から増えた棟がどれかも未確認。',
+      good: '昔の跡（林の縁・谷の向き・高低差）が全部同時に見える唯一の時代。' },
+    { id: 'std', ext: 'png', maxNative: 18,
+      label: '標準地図', sub: '現在', full: '現在（標準地図）',
+      sugata: '建物の形・道・等高線・池が記号で読める今の地図。',
+      good: '記号で整理されているので、写真で見つけた跡の「名前」を確かめやすい。' },
+    { id: 'pale', ext: 'png', maxNative: 18,
+      label: '淡色地図', sub: '現在', full: '現在（淡色地図）',
+      sugata: '標準地図を薄くしたもの。窓・スワイプ・ブレンドの下敷き向き。',
+      good: '主張しないので、昔の画像を上に載せたときに昔が主役になる。' },
+    { id: 'hillshademap', ext: 'png', maxNative: 16,
+      label: '陰影起伏図', sub: '地形', full: '地形（陰影起伏図）',
+      sugata: 'いまの地面の凹凸。坂・谷筋・造成された平らな面が影で浮かぶ。' + T.unk + 'どの凹凸が元の地形の名残で、どれが造成かは、昔の写真と見比べないと分からない。',
+      good: '建物を消して「土地の形」だけを見られる。ブレンド＋乗算が合う。' },
+    { id: 'relief', ext: 'png', maxNative: 15,
+      label: '色別標高図', sub: '地形', full: '地形（色別標高図）',
+      sugata: '標高を色で塗った図。細かいズームのタイルが無いので拡大するとぼやける。',
+      good: '高い所・低い所がひと目で分かる。谷がどちらへ下るかを見るのに。' }
+  ];
+  var KJ_ERAS = [
+    ['2man','1896-1909','#00695c'], ['00','1917-1924','#00838f'],
+    ['01','1927-1939','#1565c0'], ['02','1944-1954','#283593'],
+    ['03','1965-1968','#512da8'], ['04','1975-1978','#880e4f'],
+    ['05','1983-1987','#c62828'], ['06','1992-1995','#558b2f'],
+    ['07','1998-2005','#455a64']
+  ].map(function(row){
+    return {id:'kj_'+row[0], period:row[0], konjak:true, ext:'png', minZoom:8, maxNative:15,
+      label:'地形図 '+row[1], full:'地形図 '+row[1]+'（今昔マップ）', sub:'今昔マップ',
+      color:row[2], ink:'#fff',
+      sugata:'昔の地形図を記号や等高線で読めます。年代は収録期間です。',
+      good:'昔の道・集落・土地の形を、写真や現在の地図と見比べられます。'};
+  });
+  ERAS = ERAS.concat(KJ_ERAS);
+  var ERA = Object.create(null); ERAS.forEach(function (e) { ERA[e.id] = e; });
+  var TIME_ERAS = ERAS.filter(function (e) { return e.time; });
+  var MARKS = [['●', '残る'], ['◐', '変わる'], ['×', '消える'], ['？', '未確認']];
+
+  // 初期ピン（キャンパス内のみ。位置は地理院の淡色地図・最新写真から目分量で拾った「およそ」）
+  var DEFAULT_PINS = [
+    { id: 'kamoike', name: '鴨池周辺', lat: 35.38709, lng: 139.42727, rec: ['gazo4', 'gazo1', 'ort_old10'],
+      hint: '【未確認】池の成り立ち。昔からの水面なのか、造成でできた池なのかは決めつけない。同じ位置が昔は何だったかを窓でのぞく。' },
+    { id: 'center', name: '校舎群の中心（α館・メディアセンターあたり）', lat: 35.38858, lng: 139.42705, rec: ['gazo4', 'gazo1'],
+      hint: '【推定】1990年開設時の計画が残る建物配置。各棟の竣工年は未確認。1987–90 で「建つ直前」をのぞく。' },
+    { id: 'kango', name: '看護医療学部あたり', lat: 35.39330, lng: 139.43125, rec: ['gazo4', 'gazo1', 'seamlessphoto'],
+      hint: '後から増えた棟の例（先行相談では2001年設置。未確認）。【要修正】ピン位置は推定なので、最新写真で建物を見つけてドラッグで合わせる。' },
+    { id: 'rin', name: 'キャンパス縁の斜面林', lat: 35.38770, lng: 139.42500, rec: ['gazo1', 'ort_old10'],
+      hint: '【推定】開設前の林の残りかもしれない。ただし同じ場所に緑があっても同じ林とは限らない。1961–69／1974–78 で同じ位置が林かを見る。' },
+    { id: 'tani', name: '谷／坂の地形が残る場所', lat: 35.38840, lng: 139.42940, rec: ['ort_old10', 'gazo1', 'hillshademap'],
+      hint: '【推定】昔の写真で谷筋に見える帯のあたり。陰影起伏図といまの坂を見比べる。元の地形の名残か造成かは未確認。' },
+    { id: 'loop', name: 'ループ道路・入口あたり', lat: 35.38683, lng: 139.42830, rec: ['gazo4', 'seamlessphoto'],
+      hint: '【推定】開設とともにできた新しい道。1987–90 で道が現れる前後を、最新写真と比べる。' }
+  ];
+
+  /* ================= 保存 ================= */
+  var KEY = 'sfc-time-tool-cc-v2';   // v1 とは別のキー（v1 の保存内容には触らない）
+  var storageOK = true;
+  var DEFAULT_TITLE = 'SFC 地形の名残の地図';
+  var DEFAULT_RULE = '各部分は、その地形が現在の形で確認できる最も古い時代の写真で描く';
+  // 既存の写真4時代のキー・色を保持し、現在の地図・写真を追加。
+  var SHAPE_ERAS = [
+    { id: 'ort_old10', label: '1961–69', long: '1961–69年（モノクロ写真）', color: '#43260f', ink: '#fff' },
+    { id: 'gazo1', label: '1974–78', long: '1974–78年（カラー写真）', color: '#8a4a1b', ink: '#fff' },
+    { id: 'gazo2', label: '1979–83', long: '1979–83年（カラー写真）', color: '#c2762a', ink: '#fff' },
+    { id: 'gazo4', label: '1987–90', long: '1987–90年（カラー写真）', color: '#e0a83e', ink: '#2a1a05' },
+    { id: 'seamlessphoto', label: '現在の写真', long: '現在の写真', color: '#215b85', ink: '#fff' },
+    { id: 'std', label: '標準地図', long: '標準地図', color: '#386843', ink: '#fff' },
+    { id: 'pale', label: '淡色地図', long: '淡色地図', color: '#596575', ink: '#fff' },
+    { id: 'hillshademap', label: '陰影起伏図', long: '陰影起伏図', color: '#73508b', ink: '#fff' },
+    { id: 'relief', label: '色別標高図', long: '色別標高図', color: '#a1395c', ink: '#fff' }
+  ];
+  SHAPE_ERAS = SHAPE_ERAS.concat(KJ_ERAS.map(function(e){
+    return {id:e.id,label:e.label,long:e.full,color:e.color,ink:e.ink};
+  }));
+  var SE = Object.create(null); SHAPE_ERAS.forEach(function (e) { SE[e.id] = e; });
+  // 時代色ベール：古い→新しいで 濃いセピア茶→橙→黄土〜黄緑→緑→（現在）薄い青。k は濃さの倍率（現在系は控えめ）。
+  var VEIL_CUR = { c: '#6fa8dc', k: 0.4 };
+  var VEIL = { ort_old10: { c: '#5b3410', k: 1 }, gazo1: { c: '#e8821c', k: 1 }, gazo2: { c: '#b9a41e', k: 1 }, gazo4: { c: '#2f9444', k: 1 },
+    seamlessphoto: VEIL_CUR, std: VEIL_CUR, pale: VEIL_CUR, hillshademap: VEIL_CUR, relief: VEIL_CUR,
+    kj_2man: { c: '#5b3410', k: 1 }, kj_00: { c: '#5b3410', k: 1 }, kj_01: { c: '#5b3410', k: 1 }, kj_02: { c: '#5b3410', k: 1 }, kj_03: { c: '#5b3410', k: 1 },
+    kj_04: { c: '#e8821c', k: 1 }, kj_05: { c: '#b9a41e', k: 1 }, kj_06: { c: '#2f9444', k: 1 }, kj_07: VEIL_CUR };
+  function veilOf(id) { return VEIL[id] || VEIL_CUR; }
+  // モードB（色だけ）：ベール色を白に近づけたパステル（白を72%混ぜる）。枠線は SE[era].color の濃い色のまま。
+  function pastelOf(id) {
+    var c = veilOf(id).c;
+    return '#' + [1, 3, 5].map(function (i) { return ('0' + Math.round(parseInt(c.slice(i, i + 2), 16) * 0.28 + 255 * 0.72).toString(16)).slice(-2); }).join('');
+  }
+  function veilAlpha(id) { return S.veilOn ? Math.min(0.5, S.veilAmt) * veilOf(id).k : 0; }
+  function cleanShapes(arr) {
+    if (!Array.isArray(arr)) return [];
+    var seen = {};
+    return arr.map(function (s, i) {
+      if (!s || !Array.isArray(s.pts)) return null;
+      var pts = s.pts.filter(function (p) { return Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180; })
+        .map(function (p) { return [+p[0], +p[1]]; });
+      if (pts.length < 3) return null;
+      var id = String(s.id || '').replace(/[^a-zA-Z0-9_-]/g, '') || ('s' + i);
+      while (seen[id]) id += 'x';
+      seen[id] = true;
+      var lab = (Array.isArray(s.lab) && isFinite(s.lab[0]) && isFinite(s.lab[1]) && Math.abs(s.lab[0])<=90 && Math.abs(s.lab[1])<=180) ? [+s.lab[0], +s.lab[1]] : null;
+      return { id: id, name: String(s.name == null ? '' : s.name).slice(0, 80), era: SE[s.era] ? s.era : 'ort_old10',
+               memo: String(s.memo == null ? '' : s.memo).slice(0, 600), pts: pts, lab: lab, hidden: s.hidden === true };
+    }).filter(Boolean);
+  }
+  // SFC中心緯度での地上メートル。基準ズーム17の±40pxまで保持する。
+  var OFFSET_MPP17 = 40075016.68557849 * Math.cos(CENTER[0] * Math.PI / 180) / (256 * Math.pow(2,17));
+  function cleanOffsets(raw) {
+    var out = {};
+    TIME_ERAS.filter(function(e){return e.id!=='seamlessphoto';}).forEach(function(e) {
+      var o = raw && raw[e.id], limit = 40 * OFFSET_MPP17;
+      out[e.id] = {};
+      ['dx','dy'].forEach(function(k) {
+        var n = o && o[k];
+        out[e.id][k] = typeof n === 'number' && isFinite(n) ? Math.max(-limit, Math.min(limit,n)) : 0;
+      });
+    });
+    return out;
+  }
+  function clonePins() { return JSON.parse(JSON.stringify(DEFAULT_PINS)).map(function (p) { p.memo = ''; p.mark = ''; p.dest = ''; return p; }); }
+  var startupShapeCount = 0;
+  function load() {
+    var d = { era: 'gazo1', mode: 'timeline', base: 'pale', lensR: 110, opacity: 0.6, swipe: 0.5, swap: false,
+              multiply: false, labels: true, showPins: true,
+              lensGrab: !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches), pins: null,
+              tab: 'make', title: DEFAULT_TITLE, rule: DEFAULT_RULE, credit: '', shapes: [], shapeLabels: true,
+              lastEra: 'ort_old10', ref: '', refOp: 0.7, sheetView: null, photoOffsets: {}, veilOn: true, veilAmt: 0.25, lookMode: 'photo', baseDim: true, shadowOn: true, casingOn: true };
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) { try{localStorage.setItem(KEY+'-backup-raw', raw);}catch(backupError){storageOK=false;} var s = JSON.parse(raw); startupShapeCount = Array.isArray(s.shapes) ? s.shapes.length : 0; for (var k in s) { if (Object.prototype.hasOwnProperty.call(d, k)) d[k] = s[k]; } }
+    } catch (e) { storageOK = false; }
+    if (!ERA[d.era]) d.era = 'gazo1';
+    if (['timeline', 'lens', 'swipe', 'blend'].indexOf(d.mode) < 0) d.mode = 'timeline';
+    if (!ERA[d.base]) d.base = 'pale';
+    d.lensR = Math.min(260, Math.max(40, +d.lensR || 110));
+    d.opacity = Math.min(1, Math.max(0, isFinite(+d.opacity) ? +d.opacity : 0.6));
+    d.swipe = Math.min(0.97, Math.max(0.03, +d.swipe || 0.5));
+    if (!Array.isArray(d.pins)) d.pins = clonePins();
+    d.pins = d.pins.filter(function (p) { return p && isFinite(p.lat) && isFinite(p.lng); });
+    if (d.tab !== 'explore') d.tab = 'make';
+    d.title = String(d.title == null ? '' : d.title).slice(0,80); d.rule = String(d.rule == null ? '' : d.rule).slice(0,400); d.credit = String(d.credit || '').slice(0,80);
+    d.shapes = cleanShapes(d.shapes).slice(0,100);
+    d.shapeLabels = d.shapeLabels === false || d.shapeLabels === 'none' ? false : d.shapeLabels === 'number' ? 'number' : true;
+    if (!SE[d.lastEra]) d.lastEra = 'ort_old10';
+    if (d.ref && !ERA[d.ref]) d.ref = '';
+    d.refOp = Math.min(1, Math.max(0.1, +d.refOp || 0.7));
+    d.photoOffsets = cleanOffsets(d.photoOffsets);
+    d.veilOn = d.veilOn !== false; d.baseDim = d.baseDim !== false; d.shadowOn = d.shadowOn !== false; d.casingOn = d.casingOn !== false;
+    d.lookMode = d.lookMode === 'flat' ? 'flat' : 'photo';
+    d.veilAmt = Math.min(0.5, Math.max(0, isFinite(+d.veilAmt) ? +d.veilAmt : 0.25));
+    var sv = d.sheetView;
+    if (!(sv && isFinite(sv.lat) && isFinite(sv.lng) && isFinite(sv.z))) d.sheetView = null;
+    return d;
+  }
+  var S = load();
+  var saveTimer = null;
+  function save() {
+    updateCredits();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      try { localStorage.setItem(KEY, JSON.stringify(S)); storageOK = true; } catch (e) { storageOK = false; }
+      var el = $('mkSaved');
+      if (el) el.textContent = storageOK ? '✓ この端末に自動保存しました' : '※この端末では保存できない設定です（JSON書き出しで控えを）';
+    }, 200);
+  }
+  window.addEventListener('pagehide', function () { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} });
+
+  function usesKonjak() {
+    return [S.era,S.base,S.ref].some(function(id){return ERA[id] && ERA[id].konjak;}) ||
+      S.shapes.some(function(s){return ERA[s.era].konjak;}) ||
+      S.pins.some(function(p){return ERA[p.dest] && ERA[p.dest].konjak;});
+  }
+  function updateCredits() {
+    var used=usesKonjak();
+    document.querySelectorAll('.konjak-credit').forEach(function(el){el.hidden=!used;});
+    if(map && map.attributionControl){
+      if(used && !konjakCredited)map.attributionControl.addAttribution(KJ_ATTR);
+      if(!used && konjakCredited)map.attributionControl.removeAttribution(KJ_ATTR);
+      konjakCredited=used;
+    }
+  }
+  var konjakCredited=false;
+
+  /* ================= 地図 ================= */
+  var mapEl = $('map');
+  // ズーム16でキャンパス全体が収まる。とても大きい画面だけ17。
+  function homeZoom() { return (mapEl.clientWidth >= 1500 && mapEl.clientHeight >= 1150) ? 17 : 16; }
+  var map = L.map(mapEl, {
+    center: CENTER, zoom: homeZoom(), minZoom: 5, maxZoom: 18, zoomAnimation: false, fadeAnimation: false,
+    zoomControl: true, attributionControl: true
+  });
+  map.attributionControl.setPrefix(false);
+  map.attributionControl.addAttribution(ATTR);   // 常時表示（レイヤーを替えても消えない）
+  L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
+
+  var eraPane = map.createPane('era');
+  eraPane.style.zIndex = 250;
+  eraPane.style.pointerEvents = 'none';
+  var basePane = map.getPane('tilePane');
+
+  function offsetPixels(id, zoom) {
+    var o = S.photoOffsets[id] || {dx:0,dy:0};
+    var mpp = OFFSET_MPP17 * Math.pow(2,17-zoom);
+    return {dx:o.dx/mpp,dy:o.dy/mpp};
+  }
+  // Each destination tile samples all intersecting source tiles. No container
+  // translation: pane clips, polygon vertices and viewport edges stay fixed.
+  var PhotoLayer = L.TileLayer.extend({
+    createTile: function(coords, done) {
+      var canvas = document.createElement('canvas'), size = this.getTileSize();
+      canvas.width = size.x; canvas.height = size.y;
+      var ctx = canvas.getContext('2d'), o = offsetPixels(this.options.photoEra,coords.z);
+      var left = coords.x*size.x-o.dx, top = coords.y*size.y-o.dy;
+      var x0=Math.floor(left/size.x), x1=Math.ceil((left+size.x)/size.x)-1;
+      var y0=Math.floor(top/size.y), y1=Math.ceil((top+size.y)/size.y)-1;
+      var pending=(x1-x0+1)*(y1-y0+1), failure=null, layer=this;
+      function finish(error) { if(error)failure=error; if(--pending===0)done(failure,canvas); }
+      for(var y=y0;y<=y1;y++)for(var x=x0;x<=x1;x++)(function(tx,ty){
+        var n=Math.pow(2,coords.z);
+        if(ty<0 || ty>=n){finish(new Error('写真の範囲外'));return;}
+        var source=L.point(((tx%n)+n)%n,ty);source.z=coords.z;
+        var img=new Image();
+        img.onload=function(){ctx.drawImage(img,tx*size.x-left,ty*size.y-top,size.x,size.y);finish(null);};
+        img.onerror=function(){finish(new Error('写真タイルを取得できません'));};
+        var era=ERA[layer.options.photoEra];
+        if(era.konjak){
+          // キャンバス取得：南西原点TMSなのでXYZのyを自分で反転する。
+          var y_tms=(Math.pow(2,source.z)-1)-source.y;
+          img.crossOrigin='anonymous';
+          img.src=KJ_TILE.replace('{period}',era.period).replace('{z}',source.z).replace('{x}',source.x).replace('{-y}',y_tms);
+        }else img.src=layer.getTileUrl(source);
+      })(x,y);
+      return canvas;
+    }
+  });
+  function makeLayer(e, pane) {
+    // LeafletはmaxNativeZoomで元タイルのズームを制限し、切り抜き内でも拡大する。
+    var Layer = e.konjak || (e.time && e.id!=='seamlessphoto') ? PhotoLayer : L.TileLayer;
+    // Leaflet表示経路：{-y} がXYZのyをTMSのyへ反転する。
+    var url=e.konjak ? KJ_TILE.replace('{period}',e.period) : TILE.replace('{id}',e.id).replace('{ext}',e.ext);
+    var layer = new Layer(url, {
+      pane: pane, minZoom: e.minZoom || 5, crossOrigin: e.konjak ? 'anonymous' : false, maxZoom: 18, maxNativeZoom: e.maxNative, keepBuffer: 1, photoEra:e.id
+    });
+    layer._photoFailures = Object.create(null);
+    layer.on('tileerror',function(ev){
+      var key=this._tileCoordsToKey(ev.coords), old=this._photoFailures[key];
+      this._photoFailures[key]={coords:ev.coords,attempts:old?old.attempts:0,next:Date.now()+1500};
+      schedulePhotoRetry();
+    });
+    layer.on('tileload tileunload',function(ev){delete this._photoFailures[this._tileCoordsToKey(ev.coords)];});
+    layer.on('remove',function(){this._photoFailures=Object.create(null);});
+    return layer;
+  }
+  var offsetControls=[];
+  function buildOffsetUI(slot, getEra) {
+    var root=$(slot), title=h('div',{className:'lbl'}), row=h('div',{className:'row'}), inputs={};
+    root.append(title,row,h('p',{className:'hint',text:'写真の位置を調整（右・下が＋）。矢印は現在のズームで1px。範囲はズーム17で±40px相当。時代ごとに自動保存され、切り抜きにも反映します。'}));
+    function change(axis,value) {
+      var id=getEra();if(!S.photoOffsets[id] || !isFinite(value))return;
+      var mpp=OFFSET_MPP17*Math.pow(2,17-map.getZoom()), limit=40*OFFSET_MPP17;
+      S.photoOffsets[id][axis]=Math.max(-limit,Math.min(limit,value*mpp));
+      applyPhotoOffsets(id);
+    }
+    ['dx','dy'].forEach(function(axis){
+      var input=h('input',{type:'number',step:'any','aria-label':axis==='dx'?'写真の横ずれ（px）':'写真の縦ずれ（px）'});
+      input.style.width='6em';inputs[axis]=input;
+      row.append(h('label',{},[h('span',{text:axis==='dx'?'横 dx（px）':'縦 dy（px）'}),input]));
+      input.addEventListener('change',function(){if(this.value.trim()!=='' && isFinite(this.valueAsNumber))change(axis,this.valueAsNumber);else refreshOffsetUI();});
+      [-1,1].forEach(function(dir){row.append(h('button',{type:'button',className:'btn small',text:axis==='dx'?(dir<0?'←':'→'):(dir<0?'↑':'↓'),'aria-label':(axis==='dx'?(dir<0?'左':'右'):(dir<0?'上':'下'))+'へ1px',on:{click:function(){change(axis,offsetPixels(getEra(),map.getZoom())[axis]+dir);}}}));});
+    });
+    row.append(h('button',{type:'button',className:'btn small',text:'位置をリセット',on:{click:function(){var id=getEra();if(S.photoOffsets[id]){S.photoOffsets[id]={dx:0,dy:0};applyPhotoOffsets(id);}}}}));
+    offsetControls.push({root:root,title:title,inputs:inputs,getEra:getEra});
+  }
+  function refreshOffsetUI() {
+    offsetControls.forEach(function(c){
+      var id=c.getEra(),e=ERA[id];c.root.hidden=!(e && e.time && e.id!=='seamlessphoto');if(c.root.hidden)return;
+      c.title.textContent=e.label+' の写真位置';
+      var o=offsetPixels(id,map.getZoom()),limit=40*Math.pow(2,map.getZoom()-17);
+      ['dx','dy'].forEach(function(k){c.inputs[k].min=-limit;c.inputs[k].max=limit;c.inputs[k].value=String(+o[k].toFixed(3));});
+    });
+  }
+  function applyPhotoOffsets(id) {
+    [baseLayer,eraLayer,refLayer].concat((shapeViews||[]).map(function(v){return v.layer;})).forEach(function(layer){
+      if(layer && layer.options.photoEra===id)layer.redraw();
+    });
+    refreshOffsetUI();save();
+  }
+  buildOffsetUI('exploreOffset',function(){return S.era;});
+  buildOffsetUI('refOffset',function(){return S.ref;});
+  var shapeOffset=$('shapeOffset');
+  buildOffsetUI('shapeOffset',function(){
+    var shape=S.shapes.find(function(s){return s.id===selected;});
+    return shape ? shape.era : null;
+  });
+  map.on('zoomend',refreshOffsetUI);
+  var baseLayer = null, eraLayer = null;
+
+  var baseShown = null;
+  function showBase(id) {
+    if (baseShown === id && baseLayer) return;
+    if (baseLayer) map.removeLayer(baseLayer);
+    baseLayer = makeLayer(ERA[id], 'tilePane');
+    baseLayer._failedTiles = 0;
+    baseLayer.on('tileerror tileload tileunload', function () { this._failedTiles=Object.keys(this._photoFailures).length;makeStatus(); });
+    baseLayer.addTo(map);
+    baseShown = id;
+  }
+  function setBase(id) {
+    S.base = id;
+    showBase(id);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-base]'), function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-base') === id));
+    });
+    updateLabels(); save();
+  }
+
+  /* ---- タイルの読み込み状態（読み込み中／画像なし を区別） ---- */
+  var statusEl = $('status'), exploreStatus = 'loading';
+  function setStatus(kind) {
+    exploreStatus = kind;
+    if (drawing) { makeStatus(); return; }
+    if (S.tab === 'make') return;   // 制作モードの表示は makeStatus() が受け持つ
+    var e = ERA[S.era], t;
+    statusEl.className = '';
+    if (kind === 'loading') t = '読み込み中…';
+    else if (kind === 'none') {
+      statusEl.className = 'none';
+      t = (navigator.onLine === false) ? 'オフラインのようです（画像を取得できません）' : 'この時代はこの範囲の画像がありません（または通信エラー）';
+    } else if (kind === 'partial') t = '一部だけ画像あり（無い所は斜線／下の地図）';
+    else t = '表示中';
+    statusEl.innerHTML = '<b></b>｜<span></span>';
+    statusEl.firstChild.textContent = e.label + (e.sub ? '（' + e.sub + '）' : '');
+    statusEl.lastChild.textContent = t;
+  }
+  function setEra(id, opt) {
+    if (!ERA[id]) return;
+    S.era = id;
+    if (eraLayer) { eraLayer.off(); map.removeLayer(eraLayer); }
+    var ok = 0, err = 0, layer = makeLayer(ERA[id], 'era');
+    layer.on('loading', function () { ok = 0; err = 0; setStatus('loading'); });
+    layer.on('tileload', function () { ok++; });
+    layer.on('tileerror', function () { err++; });
+    layer.on('load', function () { err=Object.keys(this._photoFailures).length;setStatus(ok === 0 && err > 0 ? 'none' : (err > 0 ? 'partial' : 'ok')); });
+    eraLayer = layer;
+    setStatus('loading');
+    layer.addTo(map);
+    renderEraUI(); updateLabels(); applyClip(); save();
+    if (!(opt && opt.keepPlay)) stopPlay();
+  }
+
+  /* ================= 見せ方（4モード） ================= */
+  var ring = $('lensRing'), handle = $('swipe'), lblL = $('lblL'), lblR = $('lblR');
+  var lensLL = L.latLng(DEFAULT_PINS[0].lat, DEFAULT_PINS[0].lng);
+
+  function setClip(v) { eraPane.style.clipPath = v; eraPane.style.webkitClipPath = v; }
+  function applyClip() {
+    var size = map.getSize();
+    if (S.mode === 'lens') {
+      var c = map.latLngToLayerPoint(lensLL), cc = map.latLngToContainerPoint(lensLL);
+      setClip('circle(' + S.lensR + 'px at ' + c.x + 'px ' + c.y + 'px)');
+      ring.style.left = cc.x + 'px'; ring.style.top = cc.y + 'px';
+      ring.style.width = ring.style.height = (S.lensR * 2) + 'px';
+    } else if (S.mode === 'swipe') {
+      var nw = map.containerPointToLayerPoint([0, 0]), se = map.containerPointToLayerPoint(size);
+      var sx = nw.x + size.x * S.swipe;
+      var x1 = S.swap ? sx : nw.x, x2 = S.swap ? se.x : sx;
+      setClip('polygon(' + x1 + 'px ' + nw.y + 'px,' + x2 + 'px ' + nw.y + 'px,' + x2 + 'px ' + se.y + 'px,' + x1 + 'px ' + se.y + 'px)');
+      handle.style.left = (size.x * S.swipe) + 'px';
+      handle.setAttribute('aria-valuenow', String(Math.round(S.swipe * 100)));
+    } else {
+      setClip('');
+    }
+  }
+  map.on('move zoom zoomend moveend resize viewreset', applyClip);
+
+  function updateLabels() {
+    var e = ERA[S.era], b = ERA[S.base];
+    $('lensLabel').textContent = e.label;
+    var oldTxt = '昔側：' + e.label, nowTxt = '現在側：' + b.label;
+    lblL.textContent = S.swap ? nowTxt : oldTxt;
+    lblR.textContent = S.swap ? oldTxt : nowTxt;
+  }
+
+  function setMode(m) {
+    S.mode = m;
+    Array.prototype.forEach.call($('modes').children, function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-mode') === m));
+    });
+    eraPane.style.opacity = (m === 'blend') ? String(S.opacity) : '1';
+    eraPane.style.mixBlendMode = (m === 'blend' && S.multiply) ? 'multiply' : '';
+    basePane.style.visibility = (m === 'timeline') ? 'hidden' : '';   // 年代切替では下敷きを隠す（無い所は斜線）
+    ring.hidden = m !== 'lens';
+    handle.hidden = drawing || m !== 'swipe';
+    lblL.hidden = lblR.hidden = m !== 'swipe';
+    $('ctlTimeline').hidden = m !== 'timeline';
+    $('ctlLens').hidden = m !== 'lens';
+    $('ctlSwipe').hidden = m !== 'swipe';
+    $('ctlBlend').hidden = m !== 'blend';
+    $('ctlBase').hidden = m === 'timeline';
+    $('eraHeading').textContent = (m === 'timeline') ? 'レイヤーを選ぶ（全面が切り替わる）'
+      : (m === 'lens') ? '窓の中に見せるレイヤー' : (m === 'swipe') ? '比較するレイヤー' : '重ねるレイヤー';
+    if (m !== 'timeline') stopPlay();
+    applyGrab(); applyClip(); save();
+    requestAnimationFrame(function () { map.invalidateSize(); applyClip(); });
+  }
+  function applyGrab() {
+    var lock = !sheet && ((drawing && drawMethod === 'paint') || (!drawing && S.tab === 'explore' && S.mode === 'lens' && S.lensGrab));
+    if (lock) map.dragging.disable(); else map.dragging.enable();
+    var paintLock=!sheet && drawing && drawMethod==='paint';
+    ['scrollWheelZoom','touchZoom','boxZoom','keyboard'].forEach(function(k){if(map[k])map[k][paintLock?'disable':'enable']();});
+    if(map.zoomControl){map.zoomControl.getContainer().style.pointerEvents=paintLock?'none':'';}
+    if(paintLock)map.doubleClickZoom.disable();else if(sheet)map.doubleClickZoom.enable();
+    $('grabLens').setAttribute('aria-pressed', String(!!S.lensGrab));
+    $('grabMap').setAttribute('aria-pressed', String(!S.lensGrab));
+  }
+
+  /* ---- 窓：マウス／指に追随 ---- */
+  function moveLens(ev) {
+    var r = mapEl.getBoundingClientRect();
+    var y = ev.clientY - r.top;
+    if (ev.pointerType && ev.pointerType !== 'mouse') y -= S.lensR * 0.5;   // 指で隠れないよう少し上に出す
+    lensLL = map.containerPointToLatLng([ev.clientX - r.left, y]);
+    applyClip();
+  }
+  function lensFollows(ev) {
+    if (drawing || S.tab !== 'explore' || S.mode !== 'lens') return false;
+    if (ev.target && ev.target.closest && ev.target.closest('.leaflet-control, .pin')) return false;
+    return ev.pointerType === 'mouse' || S.lensGrab;
+  }
+  mapEl.addEventListener('pointermove', function (ev) { if (lensFollows(ev) && ev.isPrimary !== false) moveLens(ev); });
+  mapEl.addEventListener('pointerdown', function (ev) { if (lensFollows(ev) && ev.isPrimary !== false) moveLens(ev); });
+  map.on('click', function (ev) { if (!drawing && S.tab === 'explore' && S.mode === 'lens') { lensLL = ev.latlng; applyClip(); } });
+
+  /* ---- スワイプのハンドル ---- */
+  (function () {
+    var dragging = false;
+    function upd(ev) {
+      var r = mapEl.getBoundingClientRect();
+      S.swipe = Math.min(0.97, Math.max(0.03, (ev.clientX - r.left) / r.width));
+      applyClip();
+    }
+    handle.addEventListener('pointerdown', function (ev) {
+      dragging = true; try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
+      ev.preventDefault(); upd(ev);
+    });
+    handle.addEventListener('pointermove', function (ev) { if (dragging) upd(ev); });
+    function end() { if (dragging) { dragging = false; save(); } }
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+    handle.addEventListener('keydown', function (ev) {
+      if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+        S.swipe = Math.min(0.97, Math.max(0.03, S.swipe + (ev.key === 'ArrowLeft' ? -0.03 : 0.03)));
+        applyClip(); save(); ev.preventDefault(); ev.stopPropagation();
+      }
+    });
+  })();
+
+  /* ================= 時代のUI ================= */
+  var chipsEl = $('eraChips');
+  var LAYER_GROUPS = [
+    {title:'昔の写真（年代別）', layers:ERAS.slice(0,4)},
+    {title:'いまの地図・写真', layers:ERAS.slice(4,9)},
+    {title:'昔の地形図（今昔マップ）', layers:KJ_ERAS}
+  ];
+  function buildLayerPicker(root, attribute, choose) {
+    root.className='layer-picker';
+    LAYER_GROUPS.forEach(function(group){
+      var field=h('fieldset',{className:'layer-group'}), grid=h('div',{className:'layer-grid'});
+      field.append(h('legend',{text:group.title}),grid);
+      group.layers.forEach(function(e){
+        var button=h('button',{type:'button',className:'chip','aria-pressed':'false',text:e.label});
+        button.setAttribute(attribute,e.id);
+        button.onclick=function(){choose(e.id);};grid.append(button);
+      });root.append(field);
+    });
+  }
+  function markLayerPicker(root, attribute, value) {
+    root.querySelectorAll('['+attribute+']').forEach(function(button){button.setAttribute('aria-pressed',String(button.getAttribute(attribute)===value));});
+  }
+  function layerOptions(select) {
+    LAYER_GROUPS.forEach(function(group){
+      var options=h('optgroup',{label:group.title});
+      group.layers.forEach(function(e){options.append(h('option',{value:e.id,text:SE[e.id].long}));});select.append(options);
+    });
+  }
+  buildLayerPicker(chipsEl,'data-era',setEra);
+  buildLayerPicker($('basePicker'),'data-base',setBase);
+  $('eraSlider').max = String(TIME_ERAS.length - 1);
+
+  function renderEraUI() {
+    refreshOffsetUI();
+    var e = ERA[S.era];
+    Array.prototype.forEach.call(chipsEl.querySelectorAll('.chip'), function (b) {
+      var on = b.getAttribute('data-era') === S.era;
+      b.setAttribute('aria-pressed', String(on));
+
+    });
+    var ti = TIME_ERAS.indexOf(e);
+    if (ti >= 0) $('eraSlider').value = String(ti);
+    $('caption').innerHTML = '<h2></h2><p>' + e.sugata + '</p><p>' + T.good + '<span class="g"></span></p>';
+    $('caption').querySelector('h2').textContent = e.full;
+    $('caption').querySelector('.g').textContent = e.good;
+    if (openPinId) renderPanel();
+  }
+  function stepEra(d) {
+    var i = ERAS.indexOf(ERA[S.era]);
+    setEra(ERAS[(i + d + ERAS.length) % ERAS.length].id);
+  }
+  $('prevEra').addEventListener('click', function () { stepEra(-1); });
+  $('nextEra').addEventListener('click', function () { stepEra(1); });
+  $('eraSlider').addEventListener('input', function () { setEra(TIME_ERAS[+this.value].id); });
+
+  var playTimer = null;
+  function stopPlay() {
+    if (playTimer) { clearInterval(playTimer); playTimer = null; }
+    $('playEra').setAttribute('aria-pressed', 'false'); $('playEra').textContent = '▶ 自動で流す';
+  }
+  $('playEra').addEventListener('click', function () {
+    if (playTimer) { stopPlay(); return; }
+    var seq = TIME_ERAS.filter(function (e) { return !e.nodata; });   // 画像のある時代だけを古い順に
+    var i = seq.indexOf(ERA[S.era]);
+    $('playEra').setAttribute('aria-pressed', 'true'); $('playEra').textContent = '■ 止める';
+    playTimer = setInterval(function () { i = (i + 1) % seq.length; setEra(seq[i].id, { keepPlay: true }); }, 2400);
+  });
+
+  Array.prototype.forEach.call($('modes').children, function (b) {
+    b.addEventListener('click', function () { setMode(b.getAttribute('data-mode')); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-base]'), function (b) {
+    b.addEventListener('click', function () { setBase(b.getAttribute('data-base')); });
+  });
+
+  $('lensR').addEventListener('input', function () { S.lensR = +this.value; $('lensRVal').textContent = S.lensR + 'px'; applyClip(); save(); });
+  $('grabLens').addEventListener('click', function () { S.lensGrab = true; applyGrab(); save(); });
+  $('grabMap').addEventListener('click', function () { S.lensGrab = false; applyGrab(); save(); });
+  $('swapSides').addEventListener('click', function () { S.swap = !S.swap; updateLabels(); applyClip(); save(); });
+  $('opacity').addEventListener('input', function () {
+    S.opacity = +this.value / 100; $('opacityVal').textContent = this.value + '%';
+    if (S.mode === 'blend') eraPane.style.opacity = String(S.opacity);
+    save();
+  });
+  $('multiply').addEventListener('click', function () {
+    S.multiply = !S.multiply; this.setAttribute('aria-pressed', String(S.multiply));
+    eraPane.style.mixBlendMode = (S.mode === 'blend' && S.multiply) ? 'multiply' : ''; save();
+  });
+  $('home').addEventListener('click', function () { map.setView(CENTER, homeZoom()); });
+
+  document.addEventListener('keydown', function (ev) {
+    var t = ev.target, tag = t && t.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (drawing || S.tab === 'make') { makeKey(ev); return; }
+    if (ev.key === 'ArrowLeft') { stepEra(-1); ev.preventDefault(); }
+    else if (ev.key === 'ArrowRight') { stepEra(1); ev.preventDefault(); }
+    else if (ev.key === 'Escape') { closePanel(); $('exportBox').hidden = true; }
+  });
+
+  /* ================= ピン ================= */
+  var markers = {}, openPinId = null;
+  function pinById(id) { for (var i = 0; i < S.pins.length; i++) if (S.pins[i].id === id) return S.pins[i]; return null; }
+  function pinIcon(p) {
+    var wrap = document.createElement('div');
+    var dot = document.createElement('div'); dot.className = 'dot'; dot.textContent = p.mark || '・';
+    var lab = document.createElement('div'); lab.className = 'lab'; lab.textContent = shortName(p.name);
+    wrap.appendChild(dot); wrap.appendChild(lab);
+    return L.divIcon({ className: 'pin' + (p.id === openPinId ? ' sel' : ''), html: wrap.innerHTML, iconSize: [34, 34], iconAnchor: [17, 17] });
+  }
+  function shortName(n) { n = String(n || '').replace(/[（(].*$/, ''); return n.length > 12 ? n.slice(0, 11) + '…' : (n || '名前なし'); }
+  function addMarker(p) {
+    var m = L.marker([p.lat, p.lng], { icon: pinIcon(p), draggable: true, autoPan: true, title: p.name + '（ドラッグで移動）', keyboard: true });
+    m.on('dragend', function () {
+      var ll = m.getLatLng(); p.lat = +ll.lat.toFixed(6); p.lng = +ll.lng.toFixed(6); save();
+      if (openPinId === p.id) renderPanel();
+    });
+    m.on('click', function () { openPanel(p.id); });
+    markers[p.id] = m;
+    if (S.showPins && !drawing) m.addTo(map);
+  }
+  function refreshIcon(p) { if (markers[p.id]) markers[p.id].setIcon(pinIcon(p)); }
+  function rebuildMarkers() {
+    Object.keys(markers).forEach(function (k) { map.removeLayer(markers[k]); });
+    markers = {};
+    if (drawing || S.tab === 'make') return;   // 描画中・制作モードではピンを出さない（描画クリックの邪魔になるため）
+    S.pins.forEach(addMarker);
+  }
+
+  /* ---- パネル ---- */
+  var panel = $('panel');
+  function h(tag, attrs, kids) {
+    var el = document.createElement(tag), k;
+    for (k in (attrs || {})) {
+      if (k === 'text') el.textContent = attrs[k];
+      else if (k === 'on') { for (var ev in attrs.on) el.addEventListener(ev, attrs.on[ev]); }
+      else if (k in el && k !== 'list') el[k] = attrs[k];
+      else el.setAttribute(k, attrs[k]);
+    }
+    (kids || []).forEach(function (c) { if (c) el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return el;
+  }
+  function openPanel(id) {
+    if (drawing) return;
+    var prev = openPinId; openPinId = id;
+    if (prev && pinById(prev)) refreshIcon(pinById(prev));
+    refreshIcon(pinById(id));
+    renderPanel(); panel.hidden = false; panel.scrollTop = 0;
+  }
+  function closePanel() {
+    var prev = openPinId; openPinId = null; panel.hidden = true;
+    if (prev && pinById(prev)) refreshIcon(pinById(prev));
+  }
+  function renderPanel() {
+    var p = pinById(openPinId); if (!p) { closePanel(); return; }
+    var keepFocus = document.activeElement && document.activeElement.id;
+    var selStart = (keepFocus === 'pinMemo' || keepFocus === 'pinName') ? document.activeElement.selectionStart : null;
+    panel.textContent = '';
+    var rec = p.rec || [];
+
+    panel.appendChild(h('div', { className: 'phead' }, [
+      h('input', { type: 'text', id: 'pinName', value: p.name, 'aria-label': 'スポット名', on: { input: function () { p.name = this.value; refreshIcon(p); save(); } } }),
+      h('button', { type: 'button', className: 'btn', text: '閉じる', on: { click: closePanel } })
+    ]));
+    panel.appendChild(h('p', { className: 'hint', text: (p.hint ? p.hint + ' ' : '') + '（' + p.lat.toFixed(5) + ', ' + p.lng.toFixed(5) + '／ピンはドラッグで動かせます）' }));
+
+    panel.appendChild(h('h3', { text: '行き先の時代をためす（★＝おすすめ候補。押すと地図が切り替わる）' }));
+    var chips = h('div', { className: 'chips' });
+    ERAS.filter(function (e) { return !e.nodata && (e.time || rec.indexOf(e.id) >= 0); })
+      .sort(function (a, b) { return (rec.indexOf(a.id) < 0) - (rec.indexOf(b.id) < 0); })
+      .forEach(function (e) {
+        chips.appendChild(h('button', { type: 'button', className: 'chip', 'aria-pressed': String(S.era === e.id),
+          text: (rec.indexOf(e.id) >= 0 ? '★ ' : '') + e.label, on: { click: function () { setEra(e.id); } } }));
+      });
+    panel.appendChild(chips);
+    panel.appendChild(h('div', { className: 'row' }, [
+      h('button', { type: 'button', className: 'btn small primary', text: '◎ ここに窓を置いてのぞく', on: { click: function () {
+        lensLL = L.latLng(p.lat, p.lng); setMode('lens'); map.panTo(lensLL);
+      } } }),
+      h('button', { type: 'button', className: 'btn small', text: '今の時代を「行き先」に記録', on: { click: function () { p.dest = S.era; save(); renderPanel(); } } })
+    ]));
+
+    var sel = h('select', { 'aria-label': '行き先の時代（記録）', on: { change: function () { p.dest = this.value; save(); } } },
+      [h('option', { value: '', text: '（まだ決めていない）' })].concat(ERAS.map(function (e) { return h('option', { value: e.id, text: e.full }); })));
+    sel.value = p.dest || '';
+    panel.appendChild(h('div', { className: 'row' }, [h('span', { className: 'lbl', text: '記録した行き先' }), sel]));
+
+    panel.appendChild(h('h3', { text: '跡の判定（見比べてから。迷ったら「？」）' }));
+    panel.appendChild(h('div', { className: 'marks' }, MARKS.map(function (mk) {
+      return h('button', { type: 'button', className: 'btn', 'aria-pressed': String(p.mark === mk[0]), text: mk[0] + ' ' + mk[1],
+        on: { click: function () { p.mark = (p.mark === mk[0]) ? '' : mk[0]; refreshIcon(p); save(); renderPanel(); } } });
+    })));
+
+    panel.appendChild(h('h3', { text: 'この場所・この時代の「いいところ」メモ' }));
+    var saved = h('span', { className: 'saved', text: storageOK ? '入力すると自動で保存されます' : '※この端末では保存できない設定です（書き出しでコピーを）' });
+    panel.appendChild(h('textarea', { id: 'pinMemo', value: p.memo || '', placeholder: '例：1974–78 だと、ここは林の縁がそのまま今の坂の向きになっている。', 'aria-label': 'いいところメモ',
+      on: { input: function () { p.memo = this.value; save(); saved.textContent = storageOK ? '保存しました' : '※保存できません（書き出しでコピーを）'; } } }));
+    panel.appendChild(h('div', { className: 'row' }, [
+      saved,
+      h('span', { style: 'flex:1' }),
+      h('button', { type: 'button', className: 'btn small', text: 'このピンを消す', on: { click: function () {
+        if (!window.confirm('「' + p.name + '」を消しますか？（メモも消えます）')) return;
+        S.pins = S.pins.filter(function (q) { return q !== p; });
+        if (markers[p.id]) { map.removeLayer(markers[p.id]); delete markers[p.id]; }
+        closePanel(); save();
+      } } })
+    ]));
+
+    if (keepFocus && $(keepFocus)) {
+      $(keepFocus).focus();
+      if (selStart != null) { try { $(keepFocus).setSelectionRange(selStart, selStart); } catch (e) {} }
+    }
+  }
+
+  $('addPin').addEventListener('click', function () {
+    var c = map.getCenter();
+    var p = { id: 'u' + Date.now().toString(36), name: '新しいスポット', lat: +c.lat.toFixed(6), lng: +c.lng.toFixed(6), rec: [], hint: '', memo: '', mark: '', dest: '' };
+    S.pins.push(p);
+    if (!S.showPins) { S.showPins = true; $('togglePins').setAttribute('aria-pressed', 'true'); rebuildMarkers(); } else addMarker(p);
+    save(); openPanel(p.id);
+  });
+  $('toggleLabels').addEventListener('click', function () {
+    S.labels = !S.labels; this.setAttribute('aria-pressed', String(S.labels));
+    mapEl.classList.toggle('nolabels', !S.labels); save();
+  });
+  $('togglePins').addEventListener('click', function () {
+    S.showPins = !S.showPins; this.setAttribute('aria-pressed', String(S.showPins));
+    if (!S.showPins) closePanel();
+    rebuildMarkers(); save();
+  });
+  $('resetPins').addEventListener('click', function () {
+    if (!window.confirm('最初からあるピンを初期位置に戻します（メモ・自分で足したピンはそのまま）。よいですか？')) return;
+    DEFAULT_PINS.forEach(function (d) {
+      var p = pinById(d.id);
+      if (p) { p.lat = d.lat; p.lng = d.lng; }
+      else { var n = JSON.parse(JSON.stringify(d)); n.memo = ''; n.mark = ''; n.dest = ''; S.pins.push(n); }
+    });
+    rebuildMarkers(); save(); if (openPinId) renderPanel();
+  });
+
+  /* ================= メモの書き出し ================= */
+  function buildExport() {
+    var d = new Date(), z = function (n) { return (n < 10 ? '0' : '') + n; };
+    var out = ['SFC 時代タイムトラベル メモ（' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()) + ' 書き出し）', ''];
+    S.pins.forEach(function (p) {
+      var mk = MARKS.filter(function (m) { return m[0] === p.mark; })[0];
+      out.push('■ ' + p.name + '（' + p.lat.toFixed(5) + ', ' + p.lng.toFixed(5) + '）');
+      out.push('  判定：' + (mk ? mk[0] + ' ' + mk[1] : '（未記入）'));
+      out.push('  行き先の時代：' + (p.dest && ERA[p.dest] ? ERA[p.dest].full : '（未記入）'));
+      out.push('  いいところ：' + (p.memo ? p.memo.replace(/\n/g, '\n    ') : '（未記入）'));
+      out.push('');
+    });
+    out.push('出典：国土地理院（地理院タイル）'+(usesKonjak()?'・今昔マップ on the web':'')+'。年代はレイヤー名の幅で、個別の撮影日は未確認。ピン・判定・メモは筆者作成。');
+    return out.join('\n');
+  }
+  function fallbackCopy(ta) {
+    try { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); return document.execCommand('copy'); } catch (e) { return false; }
+  }
+  function doCopy() {
+    var ta = $('exportText'), msg = $('copyMsg');
+    var done = function (ok) { msg.textContent = ok ? 'コピーしました' : '自動コピーできませんでした。上の文字を長押しして選んでコピーしてください。'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(ta.value).then(function () { done(true); }, function () { done(fallbackCopy(ta)); });
+    } else done(fallbackCopy(ta));
+  }
+  $('exportBtn').addEventListener('click', function () {
+    $('exportText').value = buildExport(); $('copyMsg').textContent = ''; $('exportBox').hidden = false;
+    doCopy();
+  });
+  $('copyExport').addEventListener('click', doCopy);
+  $('closeExport').addEventListener('click', function () { $('exportBox').hidden = true; });
+  $('exportBox').addEventListener('click', function (ev) { if (ev.target === this) this.hidden = true; });
+  $('saveExport').addEventListener('click', function () {
+    try {
+      var url = URL.createObjectURL(new Blob([$('exportText').value], { type: 'text/plain;charset=utf-8' }));
+      var a = h('a', { href: url, download: 'sfc-time-memo.txt' });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    } catch (e) { $('copyMsg').textContent = '保存できませんでした。コピーを使ってください。'; }
+  });
+
+  /* ================= v2 制作：下書きの画面を動かす ================= */
+  var drawMethod = 'points', paintPointer = null, paintLast = null, paintClickUntil = 0, erasing = false;
+  var paintCanvas = document.createElement('canvas');
+  paintCanvas.setAttribute('aria-label','塗りの下書き');
+  Object.assign(paintCanvas.style,{position:'absolute',inset:'0',zIndex:'450',opacity:'0.45',touchAction:'none',cursor:'crosshair'});
+  paintCanvas.hidden=true;mapEl.appendChild(paintCanvas);
+  var paintCtx=paintCanvas.getContext('2d',{willReadFrequently:true});
+  var PAINT_CELL=5, PAINT_MIN_CELLS=4;
+  var drawing = false, points = [], shapeViews = [], selected = null, deleted = null;
+  var shapesHidden = false; // 全体の非表示は一時的。個別の hidden は保存する。
+  function shapeVisible(s) { return !shapesHidden && !s.hidden; }
+  var sketch = L.layerGroup().addTo(map), refLayer = null, sheet = false;
+  var STUDY = L.latLngBounds([35.3845,139.4225], [35.3955,139.4355]);
+  function inStudy(p) { return STUDY.contains(L.latLng(p)); }
+  function validPolygon(pts, ignoreBounds) {
+    if (pts.length < 3 || pts.length > 200 || (!ignoreBounds && !pts.every(inStudy))) return false;
+    function cross(a,b,c) { return (b[1]-a[1])*(c[0]-a[0])-(b[0]-a[0])*(c[1]-a[1]); }
+    function on(a,b,c) { return Math.abs(cross(a,b,c)) < 1e-12 && c[0]>=Math.min(a[0],b[0])-1e-12 && c[0]<=Math.max(a[0],b[0])+1e-12 && c[1]>=Math.min(a[1],b[1])-1e-12 && c[1]<=Math.max(a[1],b[1])+1e-12; }
+    function intersects(a,b,c,d) {
+      var x=cross(a,b,c),y=cross(a,b,d),z=cross(c,d,a),w=cross(c,d,b);
+      return (x*y<0 && z*w<0) || on(a,b,c)||on(a,b,d)||on(c,d,a)||on(c,d,b);
+    }
+    var area=0,n=pts.length;
+    for(var i=0;i<n;i++) {
+      var a=pts[i],b=pts[(i+1)%n];
+      if(Math.hypot(a[0]-b[0],a[1]-b[1])<1e-8) return false;
+      area+=(a[1]-pts[0][1])*(b[0]-pts[0][0])-(b[1]-pts[0][1])*(a[0]-pts[0][0]);
+      for(var j=i+1;j<n;j++) {
+        if(j===i+1 || (i===0 && j===n-1)) continue;
+        if(intersects(a,b,pts[j],pts[(j+1)%n])) return false;
+      }
+    }
+    return Math.abs(area)>1e-10;
+  }
+  // 塗る方式専用：制作範囲(STUDY)からはみ出した塊を矩形で切り取り、内側の部分だけにする。
+  // 範囲外以外の理由で無効な塊・切り取り後に消える/割れる/自己交差する塊は null（従来どおり却下）。
+  function clipToStudy(pts) {
+    var sw=STUDY.getSouthWest(),ne=STUDY.getNorthEast(),EPS=1e-6; // 約0.1m
+    var edges=[
+      function(p){return p[0]>=sw.lat;},function(p){return p[0]<=ne.lat;},
+      function(p){return p[1]>=sw.lng;},function(p){return p[1]<=ne.lng;}
+    ];
+    function cut(a,b,k){
+      var v=k<2?(k===0?sw.lat:ne.lat):(k===2?sw.lng:ne.lng),i=k<2?0:1,t=(v-a[i])/(b[i]-a[i]),r=[0,0];
+      r[i]=v;r[1-i]=a[1-i]+t*(b[1-i]-a[1-i]);return r;
+    }
+    var out=pts;
+    for(var k=0;k<4&&out.length;k++){
+      var inp=out,keep=edges[k];out=[];
+      for(var i=0;i<inp.length;i++){
+        var cur=inp[i],prev=inp[(i+inp.length-1)%inp.length];
+        if(keep(cur)){if(!keep(prev))out.push(cut(prev,cur,k));out.push(cur);}
+        else if(keep(prev))out.push(cut(prev,cur,k));
+      }
+    }
+    var res=[];
+    out.forEach(function(p){
+      var q=[Math.min(Math.max(p[0],sw.lat+EPS),ne.lat-EPS),Math.min(Math.max(p[1],sw.lng+EPS),ne.lng-EPS)],l=res[res.length-1];
+      if(!l||Math.hypot(l[0]-q[0],l[1]-q[1])>=1e-7)res.push(q);
+    });
+    if(res.length>1&&Math.hypot(res[0][0]-res[res.length-1][0],res[0][1]-res[res.length-1][1])<1e-7)res.pop();
+    return validPolygon(res)?res:null;
+  }
+  S.shapes = S.shapes.filter(function(s){return validPolygon(s.pts);});
+  var rejectedStartupShapes = startupShapeCount - S.shapes.length;
+  if(rejectedStartupShapes>0){var notice=h('p',{role:'status',text:'保存データの形 '+rejectedStartupShapes+'件を検証により除外しました。変換前データは '+KEY+'-backup-raw に退避しました。'});document.querySelector('header').append(notice);}
+  // 形ごとに専用paneとタイルを持つ。座標はpaneと同じLeaflet layer座標。
+  function setLabelLeader(v, points) {
+    v.leader.setLatLngs(points);
+    v.leaderCasing.setLatLngs(points);
+    if(points.length)v.leaderDot.setLatLng(points[points.length-1]);
+    v.leaderDot.setStyle({opacity:points.length?1:0,fillOpacity:points.length?1:0});
+  }
+  function updateLabelLeader(v) {
+    if(!v.leader)return;
+    var el=v.label.getElement(),box=el&&el.querySelector('.in');
+    if(!shapeLabelsShown()||!box){setLabelLeader(v,[]);return;}
+    var p=map.latLngToLayerPoint(v.label.getLatLng()),pts=v.s.pts.map(function(q){return map.latLngToLayerPoint(q);});
+    var inside=false,nearest=null,best=Infinity;
+    pts.forEach(function(a,i){
+      var b=pts[(i+1)%pts.length];
+      if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;
+      var dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
+      var t=len?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len)):0;
+      var q=L.point(a.x+t*dx,a.y+t*dy),d=p.distanceTo(q);
+      if(d<best){best=d;nearest=q;}
+    });
+    if(inside||!nearest||!best){setLabelLeader(v,[]);return;}
+    var dx=nearest.x-p.x,dy=nearest.y-p.y;
+    // ラベルの実寸（シートの画面縮小率に影響されない）で端を求める。
+    var t=Math.min(dx?box.offsetWidth/2/Math.abs(dx):Infinity,dy?box.offsetHeight/2/Math.abs(dy):Infinity);
+    if(best*(1-t)<=10){setLabelLeader(v,[]);return;}
+    setLabelLeader(v,[map.layerPointToLatLng(L.point(p.x+dx*t,p.y+dy*t)),map.layerPointToLatLng(nearest)]);
+  }
+  function updateShapeClips() {
+    shapeViews.forEach(function(v){
+      updateLabelLeader(v);
+      var coords=v.s.pts.map(function(p){return map.latLngToLayerPoint(p);});
+      var poly='polygon('+coords.map(function(q){return q.x+'px '+q.y+'px';}).join(',')+')';
+      var xs=coords.map(function(p){return p.x;}),ys=coords.map(function(p){return p.y;});
+      Object.assign(v.hatch.style,{left:Math.min.apply(null,xs)+'px',top:Math.min.apply(null,ys)+'px',width:(Math.max.apply(null,xs)-Math.min.apply(null,xs))+'px',height:(Math.max.apply(null,ys)-Math.min.apply(null,ys))+'px'});
+      v.pane.style.clipPath=poly; v.pane.style.webkitClipPath=poly;
+      v.pane.style.width=map.getSize().x+'px'; v.pane.style.height=map.getSize().y+'px';
+    });
+  }
+  var shapeClipFrame=null;
+  function scheduleShapeClips(){
+    if(shapeClipFrame!==null)return;
+    shapeClipFrame=requestAnimationFrame(function(){shapeClipFrame=null;updateShapeClips();});
+  }
+  map.on('move zoom moveend zoomend viewreset resize',scheduleShapeClips);
+  function makeStatus() {
+    if(S.tab!=='make' && !drawing)return;
+    var failed=(baseLayer && baseLayer._failedTiles>0)||shapeViews.some(function(v){return v.errors>0;});
+    var loading=shapeViews.some(function(v){return v.layer.isLoading();});
+    statusEl.textContent=drawing ? (drawMethod==='paint' ? '塗る｜ブラシで塗って「閉じて完成」（Escでキャンセル）' : '頂点 '+points.length+'個｜始点または「閉じて完成」で閉じる') : failed ? '画像の一部を取得できません。斜線部分は欠損です' : loading ? '切り抜き画像を読み込み中…' : '制作｜形 '+S.shapes.length+'個';
+    statusEl.className=failed?'none':'';
+  }
+  function labelIcon(s,i) {
+    var e=SE[s.era],box=h('div',{className:'in'});
+    box.style.borderColor=e.color;
+    if(S.shapeLabels==='number')box.append(h('b',{text:String(i+1)}));
+    else box.append(h('b',{className:'nm',text:s.name||'名前なし'}),h('div',{className:'er',text:e.label}));
+    return L.divIcon({className:'shapeLab',html:box,iconSize:null});
+  }
+  var shapeRenderKey=null;
+  // 画面だけの一時的な非表示（保存・JSON・印刷には含めない）。印刷(sheet)中は無視し、従来どおり S.shapeLabels に従う。
+  var labelsHiddenView=false;
+  function shapeLabelsShown(){return S.shapeLabels!==false&&(sheet||!labelsHiddenView);}
+  function syncLabelBtn(){var on=S.shapeLabels!==false&&!labelsHiddenView,b=$('shapeLabelBtn');b.setAttribute('aria-pressed',String(on));b.textContent=on?'地形ラベル：表示':'地形ラベル：非表示';}
+  function renderShapes() {
+    // 選択の変更だけなら写真タイルを保持し、枠の太さだけ更新する。
+    var showLab=shapeLabelsShown();
+    var key=JSON.stringify([S.shapes,shapesHidden,drawing,sheet,S.shapeLabels,showLab,S.lookMode]);
+    if(key===shapeRenderKey && shapeViews.every(function(v){return S.shapes.indexOf(v.s)!==-1;})){
+      shapeViews.forEach(function(v){v.outline.setStyle({weight:!sheet&&v.s.id===selected?5:3});if(v.casing)v.casing.setStyle({weight:!sheet&&v.s.id===selected?8:6});});
+      makeStatus();return;
+    }
+    shapeRenderKey=key;
+    shapeViews.forEach(function(v){map.removeLayer(v.layer);if(v.leader)map.removeLayer(v.leader);if(v.leaderCasing)map.removeLayer(v.leaderCasing);if(v.leaderDot)map.removeLayer(v.leaderDot);if(v.veil)map.removeLayer(v.veil);if(v.shadow)map.removeLayer(v.shadow);if(v.casing)map.removeLayer(v.casing);map.removeLayer(v.outline);map.removeLayer(v.label);var renderer=map._paneRenderers[v.paneName+'_frame'];if(renderer){map.removeLayer(renderer);delete map._paneRenderers[v.paneName+'_frame'];}var sr=map._paneRenderers[v.paneName+'_shadow'];if(sr){map.removeLayer(sr);delete map._paneRenderers[v.paneName+'_shadow'];}v.group.remove(); delete map._panes[v.paneName];delete map._panes[v.paneName+'_group'];delete map._panes[v.paneName+'_frame'];delete map._panes[v.paneName+'_shadow'];delete map._panes[v.paneName+'_label'];});
+    shapeViews=[];
+    S.shapes.forEach(function(s,i){
+      if(!shapeVisible(s))return;
+      var pn='shape_'+s.id, group=map.createPane(pn+'_group');group.style.zIndex=String(260+i);group.style.pointerEvents='none';
+      var pane=map.createPane(pn,group),frame=map.createPane(pn+'_frame',group),labelPane=map.createPane(pn+'_label',group),shadowPane=map.createPane(pn+'_shadow',group);shadowPane.style.zIndex='-1';shadowPane.style.pointerEvents='none';pane.style.zIndex='0';frame.style.zIndex='1';labelPane.style.zIndex='2';pane.style.pointerEvents='none';
+      pane.style.background='repeating-linear-gradient(45deg,#ddd 0 8px,#aaa 8px 16px)';
+      var hatch=h('div');Object.assign(hatch.style,{position:'absolute',zIndex:'0',background:pane.style.background});pane.append(hatch);pane.style.background='';
+      var v={s:s,group:group,pane:pane,paneName:pn,errors:0,hatch:hatch};
+      v.layer=makeLayer(ERA[s.era],pn);
+      v.failed = new Set();
+      function tileKey(e){return e.coords.z+'/'+e.coords.x+'/'+e.coords.y;}
+      v.layer.on('loading',makeStatus);
+      v.layer.on('tileerror',function(e){v.failed.add(tileKey(e));v.errors=v.failed.size;makeStatus();});
+      v.layer.on('tileload tileunload',function(e){v.failed.delete(tileKey(e));v.errors=v.failed.size;makeStatus();});
+      v.layer.on('load',makeStatus);
+      // 時代色ベール：写真（pane）の上・枠線の下。同じ SVG に先に描くので枠線が上に重なる。
+      // 落ち影：写真の下の専用ペインに黒い多角形を敷き、ペイン自体に CSS の blur をかける（地図座標に載るのでズーム・移動でずれない）。
+      v.shadow=L.polygon(s.pts,{pane:pn+'_shadow',stroke:false,fill:true,fillColor:'#000',fillOpacity:0.5,interactive:false}).addTo(map);
+      // 白い縁取り：色枠より太い白線（色枠の下）。
+      v.casing=L.polygon(s.pts,{color:'#fff',pane:pn+'_frame',weight:!sheet&&s.id===selected?8:6,opacity:1,fill:false,interactive:false}).addTo(map);
+      v.veil=L.polygon(s.pts,{pane:pn+'_frame',stroke:false,fill:true,fillColor:veilOf(s.era).c,fillOpacity:veilAlpha(s.era),interactive:false}).addTo(map);
+      v.outline=L.polygon(s.pts,{color:SE[s.era].color,pane:pn+'_frame',weight:!sheet&&s.id===selected?5:3,fill:false,interactive:!sheet&&!drawing,bubblingMouseEvents:false}).addTo(map);
+      v.outline.on('click',function(){if(!drawing){selected=s.id;renderList();renderShapes();}});
+      var pos=s.lab||v.outline.getBounds().getCenter();
+      v.label=L.marker(pos,{pane:pn+'_label',zIndexOffset:i*10000,icon:labelIcon(s,i),draggable:!sheet&&!drawing&&showLab,interactive:!sheet&&!drawing&&showLab,keyboard:!sheet&&!drawing&&showLab}).addTo(map);
+      v.leaderCasing=L.polyline([],{pane:pn+'_frame',color:'#fff',weight:4,opacity:1,interactive:false}).addTo(map);
+      v.leader=L.polyline([],{pane:pn+'_frame',color:'#374151',weight:2.5,opacity:1,interactive:false}).addTo(map);
+      v.leaderDot=L.circleMarker(pos,{pane:pn+'_frame',radius:3.5,color:'#fff',weight:1.5,opacity:0,fillColor:'#374151',fillOpacity:0,interactive:false}).addTo(map);
+      v.label.on('drag',function(){updateLabelLeader(v);});
+      v.label.on('click',function(){if(!drawing){selected=s.id;renderList();renderShapes();}});
+      v.label.on('dragend',function(){var p=v.label.getLatLng();s.lab=[p.lat,p.lng];save();});
+      if(!showLab) map.removeLayer(v.label);
+      shapeViews.push(v);if(S.lookMode!=='flat')v.layer.addTo(map);   // 色だけモードでは写真タイルを読み込まない
+    });
+    updateShapeClips();applyLook();
+    makeStatus();
+  }
+  function moveShape(i,delta){var j=i+delta;if(j<0||j>=S.shapes.length)return;var s=S.shapes[i];S.shapes[i]=S.shapes[j];S.shapes[j]=s;renderList();renderShapes();save();}
+  function renderList() {
+    // 調整UIは作り直さず、選択中の形の編集カードへ移動する。
+    shapeOffset.remove();
+    var root=$('shapeList');root.replaceChildren();
+    if(!S.shapes.length)root.append(h('p',{className:'hint',text:'まだ形がありません。「✎ 形を描く」から始めます。'}));
+    S.shapes.forEach(function(s,i){
+      var card=h('div',{className:'scard'+(selected===s.id?' sel':'')+(!shapeVisible(s)?' shape-hidden':'')});card.style.setProperty('--c',SE[s.era].color);
+      var name=h('input',{type:'text',value:s.name,maxLength:80,'aria-label':'形'+(i+1)+'の名前'});
+      name.addEventListener('input',function(){s.name=this.value;refreshShapeText();});
+      var era=h('select',{'aria-label':'形'+(i+1)+'のレイヤー'});
+      layerOptions(era);era.value=s.era;
+      era.addEventListener('change',function(){s.era=this.value;S.lastEra=this.value;renderShapes();renderList();save();});
+      var memo=h('textarea',{value:s.memo,maxLength:600,rows:2,'aria-label':'形'+(i+1)+'のメモ',placeholder:'この地形の名残・いいところ'});
+      memo.addEventListener('input',function(){s.memo=this.value;save();});
+      card.append(h('div',{className:'shead'},[h('b',{className:'num',text:String(i+1)}),name,era]),memo);
+      card.append(h('div',{className:'row'},[
+        h('button',{type:'button',className:'btn small',text:s.hidden?'◉ 再表示':'◉ 隠す','aria-label':'形'+(i+1)+(s.hidden?'を表示':'を隠す'),'aria-pressed':String(!!s.hidden),on:{click:function(){s.hidden=!s.hidden;if(s.hidden && selected===s.id)selected=null;renderShapes();renderList();save();}}}),
+        !shapeVisible(s)?h('span',{className:'hint',text:s.hidden?'非表示':'全体を非表示中'}):null,
+        h('button',{type:'button',className:'btn small',text:'前面へ',disabled:i===S.shapes.length-1,on:{click:function(){moveShape(i,1);}}}),
+        h('button',{type:'button',className:'btn small',text:'背面へ',disabled:i===0,on:{click:function(){moveShape(i,-1);}}}),
+        h('button',{type:'button',className:'btn small',text:'地図で選ぶ',on:{click:function(){selected=s.id;map.fitBounds(s.pts,{padding:[45,45],maxZoom:18});renderList();renderShapes();}}}),
+        h('button',{type:'button',className:'btn small danger',text:'この形を削除',on:{click:function(){selected=s.id;renderShapes();if(!confirm('「'+(s.name||'名前なし')+'」を削除しますか？'))return;deleted={s:s,i:i};S.shapes.splice(i,1);selected=null;renderList();renderShapes();save();}}})
+      ]));
+      if(selected===s.id)card.append(shapeOffset);
+      root.append(card);
+    });
+    if(deleted)root.append(h('button',{type:'button',className:'btn',text:'直前の削除を取り消す',on:{click:function(){S.shapes.splice(deleted.i,0,deleted.s);deleted=null;renderList();renderShapes();save();}}}));
+    refreshOffsetUI();
+  }
+  function refreshShapeText(){shapeViews.forEach(function(v){v.label.setIcon(labelIcon(v.s,S.shapes.indexOf(v.s)));updateLabelLeader(v);});save();}
+  function drawRefresh(){
+    sketch.clearLayers();
+    if(points.length)L.polyline(points,{color:'#b4532a',dashArray:'5 5',interactive:false}).addTo(sketch);
+    if(drawMethod==='points')points.forEach(function(p,i){var c=L.circleMarker(p,{radius:6,color:'#b4532a',fillOpacity:1,bubblingMouseEvents:false}).addTo(sketch);if(i===0)c.on('click',finishDraw);});
+    if(drawMethod==='paint'){
+      $('drawHint').textContent='ブラシで塗った範囲が形になります。離しても続けて塗れます。「閉じて完成」で確定します。';
+      $('drawClose').hidden=false;$('drawClose').disabled=false;$('drawUndo').disabled=true;makeStatus();return;
+    }
+    $('drawClose').hidden=false;
+    $('drawHint').textContent=points.length+'点。3点以上で完成できます。自己交差・重複する点は使えません。';
+    $('drawClose').disabled=points.length<3;$('drawUndo').disabled=!points.length;makeStatus();
+  }
+  function cancelDraw(){
+    if(drawing && drawMethod==='paint')paintClickUntil=Date.now()+500;
+    releasePaint();clearPaint();paintCanvas.hidden=true;var wasDrawing=drawing;drawing=false;points=[];sketch.clearLayers();
+    $('drawIdle').hidden=false;$('drawActive').hidden=true;mapEl.classList.remove('drawing','paint-drawing');$('drawMethod').disabled=false;
+    map.doubleClickZoom.enable();applyGrab();
+    handle.hidden=S.tab!=='explore'||S.mode!=='swipe';
+    if(wasDrawing){renderShapes();rebuildMarkers();}
+    if(S.tab==='make')makeStatus();
+    else setStatus(exploreStatus);
+  }
+  function finishDraw(){
+    if(!drawing)return;
+    var extracted=drawMethod==='paint' ? extractPaintPolygons() : {polygons:[points.slice()],rejected:0};
+    var polygons=[],rejected=extracted.rejected;
+    extracted.polygons.forEach(function(pts){
+      if(validPolygon(pts)){polygons.push(pts);return;}
+      var clipped=drawMethod==='paint'&&!pts.every(inStudy)&&validPolygon(pts,true)?clipToStudy(pts):null;
+      if(clipped)polygons.push(clipped);else rejected++;
+    });
+    if(rejected)alert(rejected+'個の塊は、穴・自己交差・制作範囲外などのため作成できませんでした。');
+    if(!polygons.length){if(!rejected)alert(drawMethod==='paint'?'塗った範囲が小さすぎるか、まだ塗られていません。':'3点以上で、線が交差せず面積のある形にしてください。範囲はSFC周辺の制作範囲内です。');return;}
+    if(S.shapes.length+polygons.length>100){alert('形は100個までです。不要な形を削除してください。');return;}
+    var era=S.tab==='explore' && SE[S.era] ? S.era : S.lastEra;
+    polygons.forEach(function(pts){
+      var s={id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:'地形 '+(S.shapes.length+1),era:era,memo:'',pts:pts,lab:null,hidden:false};
+      S.shapes.push(s);selected=s.id;
+    });
+    cancelDraw();renderList();save();
+    var card=$('shapeList').querySelector('.scard.sel');
+    if(card){card.scrollIntoView({block:'nearest'});card.querySelector('input').focus({preventScroll:true});}
+  }
+  $('drawStart').onclick=function(){closePanel();stopPlay();drawing=true;erasing=false;paintOrigin=null;$('paintEraser').setAttribute('aria-pressed','false');points=[];rebuildMarkers();handle.hidden=true;applyGrab();map.doubleClickZoom.disable();$('drawMethod').disabled=true;mapEl.classList.toggle('paint-drawing',drawMethod==='paint');if(drawMethod==='paint'){resizePaint();paintCanvas.hidden=false;}$('drawIdle').hidden=true;$('drawActive').hidden=false;mapEl.classList.add('drawing');renderShapes();drawRefresh();};
+  $('drawClose').onclick=finishDraw;$('drawUndo').onclick=function(){if(drawMethod==='points'){points.pop();drawRefresh();}};$('drawCancel').onclick=cancelDraw;
+  map.on('click',function(e){
+    if(!drawing || drawMethod!=='points')return;
+    if(e.originalEvent && e.originalEvent.detail>1)return;
+    var p=[e.latlng.lat,e.latlng.lng];
+    if(!inStudy(p)){alert('SFCキャンパス周辺の制作範囲内に点を置いてください。');return;}
+    if(points.length && map.latLngToContainerPoint(points[0]).distanceTo(map.latLngToContainerPoint(p))<10){finishDraw();return;}
+    if(points.length>=200){alert('頂点は200点までです。');return;}
+    points.push(p);drawRefresh();
+  });
+  map.on('dblclick',function(){if(drawing && drawMethod==='points')finishDraw();});
+  function makeKey(e){if(!drawing)return;if(e.key==='Escape')cancelDraw();else if(e.key==='Enter')finishDraw();else if(drawMethod==='points' && e.key==='Backspace'){points.pop();drawRefresh();}else return;e.preventDefault();}
+  $('drawMethod').onchange=function(){
+    drawMethod=this.value;$('paintTools').hidden=drawMethod!=='paint';
+    $('drawIdleHint').textContent=drawMethod==='paint' ? '地図をブラシで塗った範囲を形にする' : '地図をクリックして頂点を置いていく';
+  };
+  $('brushSize').oninput=function(){$('brushSizeValue').textContent=this.value+'px';};
+  $('paintEraser').onclick=function(){erasing=!erasing;this.setAttribute('aria-pressed',String(erasing));};
+  $('paintClear').onclick=clearPaint;
+  function releasePaint(){
+    var id=paintPointer;paintPointer=null;paintLast=null;
+    if(id!==null && paintCanvas.hasPointerCapture(id))paintCanvas.releasePointerCapture(id);
+  }
+  function clearPaint(){releasePaint();paintCtx.clearRect(0,0,paintCanvas.width,paintCanvas.height);}
+  function resizePaint(){clearPaint();var size=map.getSize();paintCanvas.width=size.x;paintCanvas.height=size.y;}
+  var paintOrigin=null;
+  map.on('movestart',function(){if(drawing && drawMethod==='paint')paintOrigin=map.containerPointToLatLng([0,0]);});
+  map.on('moveend resize',function(){if(!drawing || drawMethod!=='paint')return;var copy=document.createElement('canvas');copy.width=paintCanvas.width;copy.height=paintCanvas.height;copy.getContext('2d').drawImage(paintCanvas,0,0);var offset=paintOrigin?map.latLngToContainerPoint(paintOrigin):L.point(0,0);resizePaint();paintCtx.drawImage(copy,offset.x,offset.y);paintOrigin=null;});
+  function paintPosition(ev){var r=paintCanvas.getBoundingClientRect();return {x:(ev.clientX-r.left)*paintCanvas.width/r.width,y:(ev.clientY-r.top)*paintCanvas.height/r.height};}
+  function paintAt(ev){
+    var p=paintPosition(ev),size=Number($('brushSize').value);
+    paintCtx.globalCompositeOperation=erasing?'destination-out':'source-over';
+    paintCtx.strokeStyle=paintCtx.fillStyle='#b4532a';paintCtx.lineWidth=size;paintCtx.lineCap=paintCtx.lineJoin='round';
+    if(paintLast){paintCtx.beginPath();paintCtx.moveTo(paintLast.x,paintLast.y);paintCtx.lineTo(p.x,p.y);paintCtx.stroke();}
+    paintCtx.beginPath();paintCtx.arc(p.x,p.y,size/2,0,Math.PI*2);paintCtx.fill();paintLast=p;
+  }
+  paintCanvas.addEventListener('pointerdown',function(ev){
+    if(!drawing || drawMethod!=='paint' || paintPointer!==null || ev.isPrimary===false || ev.button!==0)return;
+    ev.preventDefault();ev.stopPropagation();paintPointer=ev.pointerId;paintCanvas.setPointerCapture(ev.pointerId);paintAt(ev);
+  });
+  paintCanvas.addEventListener('pointermove',function(ev){
+    if(ev.pointerId!==paintPointer)return;ev.preventDefault();ev.stopPropagation();paintAt(ev);
+  });
+  paintCanvas.addEventListener('pointerup',function(ev){
+    if(ev.pointerId!==paintPointer)return;ev.preventDefault();ev.stopPropagation();paintAt(ev);paintClickUntil=Date.now()+500;releasePaint();
+  });
+  ['pointercancel','lostpointercapture'].forEach(function(type){paintCanvas.addEventListener(type,function(ev){if(ev.pointerId===paintPointer)releasePaint();});});
+  mapEl.addEventListener('click',function(ev){
+    if((drawing && drawMethod==='paint') || Date.now()<paintClickUntil){ev.preventDefault();ev.stopImmediatePropagation();}
+  },true);
+  // 閉輪郭を二つの開いた鎖に分け、反復版Douglas-Peuckerで単純化する。
+  function simplifyPaintRing(ring){
+    function simplify(raw,tolerance){
+      var keep=new Set([0,raw.length-1]),stack=[[0,raw.length-1]];
+      while(stack.length){
+        var pair=stack.pop(),a=raw[pair[0]],b=raw[pair[1]],best=tolerance*tolerance,index=-1;
+        for(var i=pair[0]+1;i<pair[1];i++){
+          var q=raw[i],dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
+          var t=len?Math.max(0,Math.min(1,((q.x-a.x)*dx+(q.y-a.y)*dy)/len)):0;
+          var d=(q.x-a.x-t*dx)**2+(q.y-a.y-t*dy)**2;
+          if(d>best){best=d;index=i;}
+        }
+        if(index!==-1){keep.add(index);stack.push([pair[0],index],[index,pair[1]]);}
+      }
+      return raw.filter(function(p,i){return keep.has(i);});
+    }
+    var split=1;
+    ring.forEach(function(p,i){if((p.x-ring[0].x)**2+(p.y-ring[0].y)**2>(ring[split].x-ring[0].x)**2+(ring[split].y-ring[0].y)**2)split=i;});
+    var tolerance=1.2,result;
+    do{result=simplify(ring.slice(0,split+1),tolerance).slice(0,-1).concat(simplify(ring.slice(split).concat([ring[0]]),tolerance).slice(0,-1));tolerance*=1.25;}while(result.length>200);
+    return result;
+  }
+  function extractPaintPolygons(){
+    releasePaint();
+    var cell=PAINT_CELL,w=Math.ceil(paintCanvas.width/cell),h=Math.ceil(paintCanvas.height/cell);
+    var pixels=paintCtx.getImageData(0,0,paintCanvas.width,paintCanvas.height).data,mask=new Uint8Array(w*h);
+    for(var y=0;y<h;y++)for(var x=0;x<w;x++){
+      var hits=0,total=0;
+      for(var py=y*cell;py<Math.min((y+1)*cell,paintCanvas.height);py++)for(var px=x*cell;px<Math.min((x+1)*cell,paintCanvas.width);px++){total++;if(pixels[(py*paintCanvas.width+px)*4+3]>=128)hits++;}
+      if(hits>=total/2)mask[y*w+x]=1;
+    }
+    var polygons=[],rejected=0;
+    for(var seed=0;seed<mask.length;seed++){
+      if(mask[seed]!==1)continue;
+      var queue=[seed];mask[seed]=2;
+      for(var qi=0;qi<queue.length;qi++){
+        var id=queue[qi],cx=id%w,cy=Math.floor(id/w);
+        [[cx-1,cy],[cx+1,cy],[cx,cy-1],[cx,cy+1]].forEach(function(p){var n=p[1]*w+p[0];if(p[0]>=0&&p[0]<w&&p[1]>=0&&p[1]<h&&mask[n]===1){mask[n]=2;queue.push(n);}});
+      }
+      if(queue.length<PAINT_MIN_CELLS)continue;
+      var component=new Set(queue),edges=[],out=new Map();
+      function edge(ax,ay,bx,by){var e={a:[ax,ay],b:[bx,by],used:false};edges.push(e);var key=ax+','+ay;if(!out.has(key))out.set(key,[]);out.get(key).push(e);}
+      queue.forEach(function(id){var x=id%w,y=Math.floor(id/w);
+        if(y===0||!component.has(id-w))edge(x,y,x+1,y);
+        if(x===w-1||!component.has(id+1))edge(x+1,y,x+1,y+1);
+        if(y===h-1||!component.has(id+w))edge(x+1,y+1,x,y+1);
+        if(x===0||!component.has(id-1))edge(x,y+1,x,y);
+      });
+      // 分岐する輪郭や穴は単一ptsで正しく表現できないため、その塊を拒否する。
+      if(Array.from(out.values()).some(function(list){return list.length!==1;})){rejected++;continue;}
+      var loops=[];
+      edges.forEach(function(first){if(first.used)return;var ring=[],e=first;
+        do{e.used=true;ring.push({x:Math.min(e.a[0]*cell,paintCanvas.width),y:Math.min(e.a[1]*cell,paintCanvas.height)});e=out.get(e.b.join(','))[0];}while(e!==first&&!e.used);
+        loops.push(ring);
+      });
+      if(loops.length!==1){rejected++;continue;}
+      var pts=simplifyPaintRing(loops[0]).map(function(p){var ll=map.containerPointToLatLng([p.x,p.y]);return [ll.lat,ll.lng];});
+      polygons.push(pts);
+    }
+    return {polygons:polygons,rejected:rejected};
+  }
+  function updateRef(){
+    refreshOffsetUI();
+    markLayerPicker($('refPicker'),'data-ref',S.ref);
+    $('refNone').setAttribute('aria-pressed',String(!S.ref));
+    if(refLayer){map.removeLayer(refLayer);refLayer=null;}
+    if(S.tab==='make' && S.ref && !sheet)refLayer=makeLayer(ERA[S.ref],'reference').setOpacity(S.refOp).addTo(map);
+  }
+  var refPane=map.createPane('reference');refPane.style.zIndex=255;refPane.style.pointerEvents='none';
+  buildLayerPicker($('refPicker'),'data-ref',function(id){S.ref=id;updateRef();save();});
+  $('refOp').value=String(S.refOp*100);
+  $('refNone').onclick=function(){S.ref='';updateRef();save();};
+  $('refOp').oninput=function(){S.refOp=this.value/100;if(refLayer)refLayer.setOpacity(S.refOp);save();};
+  function setTab(tab){
+    cancelDraw();S.tab=tab;closePanel();stopPlay();
+    // 同じ描画バーと編集一覧を移動し、イベント処理も共有する。
+    $(tab==='make'?'makeDrawSlot':'exploreDrawSlot').append($('drawbar'));
+    $(tab==='make'?'makeShapeSlot':'exploreShapeSlot').append($('shapeList'));
+    $('makeDock').hidden=tab!=='make';$('exploreDock').hidden=tab==='make';$('modes').hidden=tab==='make';
+    Array.from($('tabs').children).forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.tab===tab));});
+    if(tab==='make'){
+      showBase('pale');basePane.style.visibility='';eraPane.style.display='none';ring.hidden=handle.hidden=lblL.hidden=lblR.hidden=true;map.dragging.enable();
+    }else{eraPane.style.display='';showBase(S.base);setMode(S.mode);}
+    rebuildMarkers();renderShapes();renderList();updateRef();applyLook();resizeAll();save();
+  }
+  Array.from($('tabs').children).forEach(function(b){b.onclick=function(){setTab(b.dataset.tab);};});
+  [['mkTitle','title'],['mkRule','rule'],['mkCredit','credit']].forEach(function(a){$(a[0]).value=S[a[1]];$(a[0]).oninput=function(){S[a[1]]=this.value;save();};});
+  $('toggleShapes').onclick=function(){shapesHidden=!shapesHidden;this.textContent=shapesHidden?'形を表示':'形を隠す';this.setAttribute('aria-pressed',String(shapesHidden));if(shapesHidden)selected=null;renderShapes();renderList();};
+  $('shapeLabelMode').value=S.shapeLabels===false?'none':S.shapeLabels==='number'?'number':'full';
+  $('shapeLabelMode').onchange=function(){S.shapeLabels=this.value==='none'?false:this.value==='number'?'number':true;if(S.shapeLabels!==false)labelsHiddenView=false;syncLabelBtn();renderShapes();save();};
+  $('shapeLabelBtn').onclick=function(){
+    if(S.shapeLabels===false){S.shapeLabels=true;labelsHiddenView=false;$('shapeLabelMode').value='full';save();} // 設定が「表示しない」のときは、押すと「名前と時代」で再表示
+    else labelsHiddenView=!labelsHiddenView;
+    syncLabelBtn();renderShapes();
+  };
+  syncLabelBtn();
+  $('reloadPhotos').onclick=reloadVisiblePhotos;
+  // 見た目の演出：土台落とし（土台＝tilePane だけに filter。形の写真は別ペインなので掛からない）とベール。
+  function applyLook(){
+    var flat=S.lookMode==='flat';
+    basePane.style.filter=!flat&&S.baseDim&&S.tab==='make'?'brightness(0.55) saturate(0.5)':'';   // 色だけモードの間は土台落としを無効化（設定値は保持）
+    shapeViews.forEach(function(v){v.pane.style.display=flat?'none':'';if(v.veil)v.veil.setStyle(flat?{fillColor:pastelOf(v.s.era),fillOpacity:1}:{fillColor:veilOf(v.s.era).c,fillOpacity:veilAlpha(v.s.era)});});
+    $('lookPhoto').setAttribute('aria-pressed',String(!flat));$('lookFlat').setAttribute('aria-pressed',String(flat));
+    ['veilToggle','baseDimToggle'].forEach(function(id){$(id).disabled=flat;});
+    shapeViews.forEach(function(v){v.shadow&&(v.shadow.getPane().style.filter=S.shadowOn?'blur(4px)':'',v.shadow.getPane().style.display=S.shadowOn?'':'none');v.casing&&v.casing.setStyle({opacity:S.casingOn?1:0});});
+    $('shadowToggle').setAttribute('aria-pressed',String(S.shadowOn));$('shadowToggle').textContent='形の落ち影：'+(S.shadowOn?'入':'切');
+    $('casingToggle').setAttribute('aria-pressed',String(S.casingOn));$('casingToggle').textContent='白い縁取り：'+(S.casingOn?'入':'切');
+    $('veilToggle').setAttribute('aria-pressed',String(S.veilOn));$('veilToggle').textContent='時代色ベール：'+(S.veilOn?'入':'切');
+    $('baseDimToggle').setAttribute('aria-pressed',String(S.baseDim));$('baseDimToggle').textContent='土台を暗く：'+(S.baseDim?'入':'切');
+    $('veilAmt').value=String(Math.round(S.veilAmt*100));$('veilAmtVal').textContent=Math.round(S.veilAmt*100)+'%';$('veilAmt').disabled=!S.veilOn||flat;
+  }
+  function setLook(m){if(S.lookMode===m)return;S.lookMode=m;renderShapes();applyLook();updateShapeClips();if(m!=='flat')reloadVisiblePhotos();if(sheet){buildSheet();requestAnimationFrame(resizeAll);void printReady(false);}save();}
+  $('lookPhoto').onclick=function(){setLook('photo');};$('lookFlat').onclick=function(){setLook('flat');};
+  $('veilToggle').onclick=function(){S.veilOn=!S.veilOn;applyLook();save();};
+  $('shadowToggle').onclick=function(){S.shadowOn=!S.shadowOn;applyLook();save();};
+  $('casingToggle').onclick=function(){S.casingOn=!S.casingOn;applyLook();save();};
+  $('baseDimToggle').onclick=function(){S.baseDim=!S.baseDim;applyLook();save();};
+  $('veilAmt').oninput=function(){S.veilAmt=Math.min(0.5,Math.max(0,this.value/100));applyLook();save();};
+  function resizeAll(){map.invalidateSize({pan:false,animate:false});applyClip();updateShapeClips();}
+  function buildSheet(){
+    $('shTitle').textContent=S.title;$('shRule').textContent=S.rule;
+    $('sheetSource').textContent='出典：国土地理院（地理院タイル／地図・地形図・空中写真）'+(usesKonjak()?'・今昔マップ on the web':'')+'。年代はレイヤーの収録期間で、個別の撮影年ではありません。枠・ラベル・凡例：筆者作成。 '+S.credit;
+    var root=$('sheetLegend');root.replaceChildren(h('h2',{text:'凡例'}));
+    var flat=S.lookMode==='flat',keys=h('div',{className:'keys'});
+    SHAPE_ERAS.filter(function(e){return S.shapes.some(function(s){return shapeVisible(s) && s.era===e.id;});}).forEach(function(e){var sw=h('span',{className:'sw'});sw.style.setProperty('--c',e.color);if(flat){sw.style.background=pastelOf(e.id);}else if(S.veilOn&&veilAlpha(e.id)>0){var vc=veilOf(e.id).c,a=veilAlpha(e.id);sw.classList.add('veil');sw.style.setProperty('--v','linear-gradient(rgba('+parseInt(vc.slice(1,3),16)+','+parseInt(vc.slice(3,5),16)+','+parseInt(vc.slice(5,7),16)+','+a.toFixed(3)+'),rgba('+parseInt(vc.slice(1,3),16)+','+parseInt(vc.slice(3,5),16)+','+parseInt(vc.slice(5,7),16)+','+a.toFixed(3)+'))');}keys.append(sw,h('span',{text:e.long}));});
+    var eraBox=null;
+    if(S.veilOn||flat){eraBox=h('div',{className:'eraBox'});var tk=h('div',{className:'eraTicks'});[['1961',0],['1974',25],['1979',50],['1987',75],['現在',100]].forEach(function(t){var sp=h('span',{text:t[0]});sp.style.left=t[1]+'%';tk.append(sp);});eraBox.append(h('div',{className:'eraBand'+(flat?' flat':''),'aria-label':'時代色：古い（茶）から新しい（薄い青）へ'}),tk);}
+    root.append(eraBox||keys,h('p',{text:'枠外：現在の淡色地図'+(S.baseDim&&!flat?'（暗く表示）':'')+(flat?'。':'。斜線：画像欠損。')+'重なる部分は一覧の後の形を優先。'+(flat?'枠内の淡い塗りは時代色（上の年代の帯：古い＝茶 → 新しい＝薄い青）で、昔からある場所ほど濃い茶に近く、新しい場所ほど薄い青に近い。枠の色と時代の対応は下の一覧。':S.veilOn?'枠内の薄い色は時代色（上の年代の帯：古い＝茶 → 新しい＝薄い青）。枠の色と時代の対応は下の一覧。':'')}),h('h2',{text:'地形の名残'}));
+    var list=h('ol');S.shapes.forEach(function(s,i){if(!shapeVisible(s))return;var sw=h('b',{className:'num',text:String(i+1)});sw.style.setProperty('--c',SE[s.era].color);sw.style.setProperty('--ci',SE[s.era].ink);
+      list.append(h('li',{},[sw,h('div',{},[h('span',{className:'nm',text:s.name||'名前なし'}),h('span',{className:'er',text:SE[s.era].label})]),h('div',{className:'memo',text:s.memo})]));});root.append(list);
+  }
+  var editView=null,editZoomOptions=null,autoSheet=false,sheetMapAnchor=document.createComment('map position');
+  $('mapwrap').before(sheetMapAnchor);
+  function fitSheetScreen(){
+    if(!sheet)return;
+    var page=$('sheetPage'),bar=$('sheetBar'),gap=12;
+    var width=document.documentElement.clientWidth,height=window.innerHeight-bar.offsetHeight;
+    var scale=Math.max(.01,Math.min(1,(width-gap*2)/page.offsetWidth,(height-gap*2)/page.offsetHeight));
+    page.style.setProperty('--sheet-scale',scale);
+    page.style.setProperty('--sheet-left',Math.max(0,(width-page.offsetWidth*scale)/2)+'px');
+    page.style.setProperty('--sheet-top',Math.max(0,(height-page.offsetHeight*scale)/2)+'px');
+  }
+  window.addEventListener('resize',function(){if(sheet){fitSheetScreen();resizeAll();}});
+  if(window.ResizeObserver)new ResizeObserver(fitSheetScreen).observe($('sheetBar'));
+  function rememberSheetView(){if(!sheet)return;var c=map.getCenter();S.sheetView={lat:c.lat,lng:c.lng,z:map.getZoom()};save();}
+  map.on('moveend zoomend',rememberSheetView);
+  function enterSheet(){
+    if(sheet)return;setTab('make');editView={center:map.getCenter(),zoom:map.getZoom()};sheet=true;
+    editZoomOptions={zoomSnap:map.options.zoomSnap,zoomDelta:map.options.zoomDelta,wheelPxPerZoomLevel:map.options.wheelPxPerZoomLevel};
+    // シートの構図だけ小刻みに調整し、編集に戻ると元のズーム操作に戻す。
+    Object.assign(map.options,{zoomSnap:.1,zoomDelta:.2,wheelPxPerZoomLevel:120});
+    var storedSheetView=S.sheetView;
+    buildSheet();$('sheetPage').prepend($('mapwrap'));document.documentElement.classList.add('sheet');document.body.classList.add('sheet');applyGrab();updateRef();renderShapes();sheetFits();fitSheetScreen();resizeAll();
+    if(storedSheetView)map.setView([storedSheetView.lat,storedSheetView.lng],storedSheetView.z,{animate:false});
+    else fitShapes();requestAnimationFrame(resizeAll);
+    checkPrintWarnings();void printReady(false);
+    $('sheetMsg').textContent='地図を動かして構図を調整できます。凡例が収まらない場合は印刷前にお知らせします。';
+  }
+  function leaveSheet(){if(!sheet)return;var c=map.getCenter();S.sheetView={lat:c.lat,lng:c.lng,z:map.getZoom()};sheet=false;Object.assign(map.options,editZoomOptions);sheetMapAnchor.after($('mapwrap'));document.documentElement.classList.remove('sheet');document.body.classList.remove('sheet');applyGrab();resizeAll();if(editView)map.setView(editView.center,editView.zoom,{animate:false});updateRef();renderShapes();save();}
+  function fitShapes(){resizeAll();var visible=S.shapes.filter(shapeVisible);if(visible.length)map.fitBounds(visible.flatMap(function(s){return s.pts;}),{padding:[35,35],maxZoom:17,animate:false});else map.setView(CENTER,16,{animate:false});updateShapeClips();}
+  function sheetFits(){
+    if(!sheet)return true;
+    var legend=$('sheetLegend'),page=$('sheetPage');
+    var count=legend.querySelectorAll('li').length;
+    // 全文を保ち、列幅・行間・文字サイズを一緒に調整する。切り捨てで合格にしない。
+    page.style.setProperty('--sheet-side',count>=9?'92mm':'76mm');
+    function fits(el){return el.clientHeight>0 && el.scrollHeight<=el.clientHeight+1 && el.scrollWidth<=el.clientWidth+1;}
+    function contentFits(){
+      return [page,$('sheetHead'),$('sheetSide'),legend,$('sheetQr'),$('sheetFoot')].every(fits)
+        && Array.from(legend.querySelectorAll('li, .memo')).every(function(el){return el.scrollWidth<=el.clientWidth+1;})
+        && $('mapwrap').clientHeight>200;
+    }
+    for(var size=10;size>=7;size-=.25){
+      legend.style.fontSize=size+'pt';
+      var columns=count>=9?[2,1]:[1,2];
+      for(var i=0;i<columns.length;i++){
+        legend.style.setProperty('--sheet-columns',columns[i]);
+        if(contentFits())return true;
+      }
+    }
+    return false;
+  }
+  function allTiles(){return [baseLayer].concat(shapeViews.map(function(v){return v.layer;})).filter(Boolean);}
+  function checkPrintWarnings(){
+    $('printWarning').textContent='';
+    var messages=[];if(!sheetFits())messages.push('タイトル・ルール・凡例・QRコードがA4横1枚に収まりません。');
+    if(allTiles().some(function(l){return l.isLoading()||l._failedTiles>0;})||shapeViews.some(function(v){return v.errors>0;}))messages.push('写真の読込未完了または欠損があります。写真を再読込して確認してください。');
+    $('printWarning').textContent=messages.length?'【印刷前の警告】'+messages.join(' ')+' ':'';return !messages.length;
+  }
+  async function printReady(notify){
+    resizeAll();await document.fonts.ready;await new Promise(function(r){requestAnimationFrame(function(){requestAnimationFrame(r);});});
+    var deadline=Date.now()+15000;
+    while(allTiles().some(function(l){return l.isLoading();}) && Date.now()<deadline)await new Promise(function(r){setTimeout(r,100);});
+    await Promise.all(Array.from(mapEl.querySelectorAll('img.leaflet-tile-loaded')).map(function(img){return img.decode ? img.decode().catch(function(){}) : Promise.resolve();}));
+    resizeAll();await new Promise(function(r){requestAnimationFrame(r);});
+    checkPrintWarnings();
+    if(!sheetFits()){if(notify!==false)alert('タイトル・ルール・凡例・QRコードがA4横1枚に収まりません。文を短くするか、形を減らしてから印刷してください。');return false;}
+    if(allTiles().some(function(l){return l.isLoading() || l._failedTiles>0;}) || shapeViews.some(function(v){return v.errors>0;})) {if(notify!==false)alert('写真の読込未完了または欠損があります。接続を確認し、写真がそろってから印刷してください。');return false;}
+    return true;
+  }
+  $('printBtn').onclick=enterSheet;$('sheetBack').onclick=leaveSheet;$('sheetFit').onclick=fitShapes;
+  $('sheetPrint').onclick=async function(){this.disabled=true;$('sheetMsg').textContent='地図サイズ・切り抜き・写真の読込を確認中…';try{if(await printReady())window.print();}finally{this.disabled=false;$('sheetMsg').textContent='プレビューを確認して印刷してください。';}};
+  window.addEventListener('beforeprint',function(){if(!sheet){autoSheet=true;enterSheet();}resizeAll();checkPrintWarnings();void printReady(false);});
+  window.addEventListener('afterprint',function(){fitSheetScreen();resizeAll();if(autoSheet){autoSheet=false;leaveSheet();}});
+  $('jsonOut').onclick=function(){var blob=new Blob([JSON.stringify(S,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=h('a',{href:url,download:'sfc-time-map.json'});a.click();setTimeout(function(){URL.revokeObjectURL(url);},1000);};
+  $('jsonIn').onclick=function(){$('jsonFile').click();};
+  function validateImport(d){
+    function bad(){throw Error('保存データの項目・型・値が不正です');}
+    function number(n,min,max){return typeof n==='number' && isFinite(n) && n>=min && n<=max;}
+    function coord(p){return Array.isArray(p)&&p.length===2&&number(p[0],-90,90)&&number(p[1],-180,180);}
+    if(!d || typeof d!=='object' || Array.isArray(d) || !Array.isArray(d.shapes) || d.shapes.length>100)bad();
+    var next=JSON.parse(JSON.stringify(S)),ids=new Set();
+    Object.keys(d).forEach(function(k){if(!Object.prototype.hasOwnProperty.call(next,k))bad();next[k]=d[k];});
+    if(!ERA[next.era]||!ERA[next.base]||!SE[next.lastEra]||(next.ref && !ERA[next.ref])||['make','explore'].indexOf(next.tab)<0||['timeline','lens','swipe','blend'].indexOf(next.mode)<0)bad();
+    ['swap','multiply','labels','showPins','lensGrab'].forEach(function(k){if(typeof next[k]!=='boolean')bad();});
+    ['veilOn','baseDim','shadowOn','casingOn'].forEach(function(k){if(typeof next[k]!=='boolean')bad();});if(!number(next.veilAmt,0,0.5))bad();if(['photo','flat'].indexOf(next.lookMode)<0)bad();
+    if(next.shapeLabels!==true &&next.shapeLabels!==false && next.shapeLabels!=='number')bad();
+    [['title',80],['rule',400],['credit',80]].forEach(function(k){if(typeof next[k[0]]!=='string'||next[k[0]].length>k[1])bad();});
+    if(!number(next.lensR,40,260)||!number(next.opacity,0,1)||!number(next.swipe,0.03,0.97)||!number(next.refOp,0.1,1))bad();
+    if(next.sheetView!==null && (!next.sheetView||!number(next.sheetView.lat,-90,90)||!number(next.sheetView.lng,-180,180)||!number(next.sheetView.z,map.getMinZoom(),map.getMaxZoom())))bad();
+    if(!Array.isArray(next.pins))bad();
+    next.pins.forEach(function(p){if(!p||typeof p.id!=='string'||ids.has(p.id)||!number(p.lat,-90,90)||!number(p.lng,-180,180))bad();ids.add(p.id);['name','memo','mark','dest'].forEach(function(k){if(typeof p[k]!=='string')bad();});if(p.dest && !ERA[p.dest])bad();if(!Array.isArray(p.rec)||!p.rec.every(function(id){return typeof id==='string'&&!!ERA[id];})||typeof p.hint!=='string'||['','●','◐','×','？'].indexOf(p.mark)<0)bad();});
+    ids.clear();
+    d.shapes.forEach(function(s){if(!s||typeof s.id!=='string'||!/^[a-zA-Z0-9_-]+$/.test(s.id)||ids.has(s.id)||!SE[s.era]||!Array.isArray(s.pts)||!s.pts.every(coord)||!validPolygon(s.pts)||(s.lab!=null&&!coord(s.lab)))bad();ids.add(s.id);['name','memo'].forEach(function(k){if(typeof s[k]!=='string'||s[k].length>(k==='name'?80:600))bad();});if(s.hidden!==undefined&&typeof s.hidden!=='boolean')bad();});
+    if(!next.photoOffsets || typeof next.photoOffsets!=='object' || Array.isArray(next.photoOffsets))bad();
+    Object.keys(next.photoOffsets).forEach(function(id){var o=next.photoOffsets[id],limit=40*OFFSET_MPP17;if(!ERA[id]||!o||!number(o.dx,-limit,limit)||!number(o.dy,-limit,limit))bad();});
+    next.shapes=cleanShapes(d.shapes);next.photoOffsets=cleanOffsets(next.photoOffsets);return next;
+  }
+  $('jsonFile').onchange=async function(){
+    try{
+      var file=this.files[0];if(!file)return;if(file.size>2000000)throw Error('ファイルは2MB以下にしてください');
+      var next=validateImport(JSON.parse(await file.text()));
+      if(!confirm('現在の内容・設定を読み込んだJSONで置き換えますか？'))return;
+      cancelDraw();closePanel();S=next;deleted=null;selected=null;
+      ['Title','Rule','Credit'].forEach(function(k){$('mk'+k).value=S[k.toLowerCase()];});
+      $('shapeLabelMode').value=S.shapeLabels===false?'none':S.shapeLabels==='number'?'number':'full';syncLabelBtn();
+      $('lensR').value=String(S.lensR);$('lensRVal').textContent=S.lensR+'px';
+      $('opacity').value=String(Math.round(S.opacity*100));$('opacityVal').textContent=Math.round(S.opacity*100)+'%';
+      $('refOp').value=String(S.refOp*100);
+      $('multiply').setAttribute('aria-pressed',String(S.multiply));$('toggleLabels').setAttribute('aria-pressed',String(S.labels));$('togglePins').setAttribute('aria-pressed',String(S.showPins));mapEl.classList.toggle('nolabels',!S.labels);
+      setBase(S.base);setEra(S.era);setMode(S.mode);setTab(S.tab);applyLook();reloadVisiblePhotos();save();
+    }catch(e){alert('読み込めませんでした：'+e.message);}finally{this.value='';}
+  };
+
+  /* ================= 起動 ================= */
+  $('lensR').value = String(S.lensR); $('lensRVal').textContent = S.lensR + 'px';
+  $('opacity').value = String(Math.round(S.opacity * 100)); $('opacityVal').textContent = Math.round(S.opacity * 100) + '%';
+  $('multiply').setAttribute('aria-pressed', String(!!S.multiply));
+  $('toggleLabels').setAttribute('aria-pressed', String(!!S.labels));
+  $('togglePins').setAttribute('aria-pressed', String(!!S.showPins));
+  mapEl.classList.toggle('nolabels', !S.labels);
+
+  setBase(S.base);
+  setEra(S.era);
+  setMode(S.mode);
+  rebuildMarkers();
+  setTab(S.tab);
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(resizeAll).observe(mapEl);
+  }
+  // 通常更新はLeafletに任せ、移動・ズーム後は失敗したタイルだけを再試行。
+  // Leaflet 1.9.4 のGridLayer内部APIで、canvasタイルも1枚単位で作り直す。
+  var photoRetryTimer=null,photoViewMoving=false;
+  function photoLayers(){return [eraLayer,baseLayer,refLayer].concat(shapeViews.map(function(v){return v.layer;})).filter(Boolean);}
+  function schedulePhotoRetry(){
+    clearTimeout(photoRetryTimer);
+    photoRetryTimer=null;
+    if(photoViewMoving)return;
+    photoRetryTimer=setTimeout(retryFailedPhotos,500);
+  }
+  function retryFailedPhotos(){
+    photoRetryTimer=null;
+    if(photoViewMoving)return;
+    var now=Date.now(),next=Infinity;
+    photoLayers().forEach(function(layer){
+      if(!map.hasLayer(layer))return;
+      Object.keys(layer._photoFailures).forEach(function(key){
+        var failure=layer._photoFailures[key],tile=layer._tiles[key];
+        if(!tile || !tile.current || failure.coords.z!==layer._tileZoom || failure.attempts>=3)return;
+        if(!map.getBounds().intersects(layer._tileCoordsToBounds(failure.coords)))return;
+        if(failure.next>now){next=Math.min(next,failure.next);return;}
+        failure.attempts++;
+        failure.next=now+1500;
+        layer._removeTile(key);
+        // tileunloadは通常の追跡を消すため、この再試行の回数だけ引き継ぐ。
+        layer._photoFailures[key]=failure;
+        layer._addTile(failure.coords,layer._level.el);
+      });
+    });
+    if(next!==Infinity)photoRetryTimer=setTimeout(retryFailedPhotos,Math.max(500,next-Date.now()));
+  }
+  // ボタン・オンライン復帰・データ読込時だけの明示的な全再読込。
+  function reloadVisiblePhotos() {
+    if (eraLayer) eraLayer.redraw();
+    if (baseLayer) baseLayer.redraw();
+    if (refLayer) refLayer.redraw();
+    shapeViews.forEach(function(v){v.layer.redraw();});
+    updateShapeClips();
+  }
+  map.on('movestart zoomstart',function(){photoViewMoving=true;clearTimeout(photoRetryTimer);photoRetryTimer=null;});
+  map.on('moveend zoomend',function(){photoViewMoving=false;schedulePhotoRetry();});
+  window.addEventListener('online', reloadVisiblePhotos);
+})();
+</script>
+</body>
+</html>
